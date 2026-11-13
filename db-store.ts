@@ -3,7 +3,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizz
 import { calendarAttendees, calendarEvents, calendarPreferences } from '$lib/server/db/calendar.schema'
 import type { AppDatabase } from '$lib/server/db/context'
 
-/** CalendarStore over Postgres (company-level tables, migration 0136). */
+/** CalendarStore over Postgres (company-level tables, migration 0138). */
 
 type Selected = typeof calendarEvents.$inferSelect
 

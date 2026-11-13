@@ -9,7 +9,7 @@ import { createEvent, deleteEvent, freeBusy, listCalendar, updateEvent, type Cal
 
 /**
  * The DB store against real Postgres (the test DB, :5433). Needs DATABASE_URL
- * with migrations applied (0136); skipped without it. Member ids carry a
+ * with migrations applied (0138); skipped without it. Member ids carry a
  * per-run tag so parallel runs never see each other's events.
  */
 
