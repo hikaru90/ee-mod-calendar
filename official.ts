@@ -1,0 +1,45 @@
+// Calendar as an official module (plan/phase-module-releases.md §10, §11): built by scripts/module-build
+// into modules-dist/calendar/<version>/ and loaded by the core's module host at boot. Its page
+// (/m/calendar) and endpoint (/api/timeline/calendar-overlay) are routes/; its proposal card on a mail
+// in Email › Inbox is the `calendar.mail-proposal` embed (embeds/). Its tables stay in the core's schema
+// (src/lib/server/db/calendar.schema.ts); its approval gate and system seeding are on the manifest.
+// Ports it gives the core: `calendar.mail-scan` (the inbox ingest's hook) and `calendar.reminders` (the
+// job-queue tick's reminder pass). It uses Calls' `calls.scheduler` and Email's `email.personal-mail`.
+// start() provides the mail-reading job's handler to the core's job queue; stop() takes it back.
+import type { CalendarMailScan, CalendarReminders } from '$lib/ports/calendar'
+import { CALENDAR_MAIL_PROPOSAL_JOB } from '$lib/server/job-queue/constants'
+import { provideModuleJobHandler } from '$lib/server/job-queue/module-jobs'
+import { calendarManifest } from './manifest'
+import { createCalendarTools } from './tools'
+
+let unprovide: (() => void) | null = null
+
+function ports(): Record<string, unknown> {
+  const mailScan: CalendarMailScan = {
+    queue: async (mail) => (await import('./mail-live')).queueAppointmentScan(mail),
+  }
+  const reminders: CalendarReminders = {
+    sendDue: async (now) => (await import('./reminders-live')).sendCalendarReminders(now),
+  }
+  return { 'calendar.mail-scan': mailScan, 'calendar.reminders': reminders }
+}
+
+export default {
+  manifest: calendarManifest,
+  tools: () => createCalendarTools(),
+  ports,
+  start: () => {
+    unprovide = provideModuleJobHandler(CALENDAR_MAIL_PROPOSAL_JOB, async (job) => {
+      if (typeof job.userId !== 'string')
+        throw new Error(`${CALENDAR_MAIL_PROPOSAL_JOB} job without its person (userId)`)
+      await (await import('./mail-live')).processCalendarMailProposalJob({
+        userId: job.userId,
+        payload: job.payload,
+      })
+    })
+  },
+  stop: () => {
+    unprovide?.()
+    unprovide = null
+  },
+}

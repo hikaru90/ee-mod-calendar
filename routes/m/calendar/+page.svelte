@@ -1,0 +1,284 @@
+<script lang="ts">
+  /* eslint-disable svelte/no-navigation-without-resolve -- view/date links add a query string to resolve() */
+  import type { EventDraft } from '../../../form'
+  import type { OccurrenceDto, Visibility } from '../../../types'
+  import type { actions, load } from './+page.server'
+  import { onMount } from 'svelte'
+  import { enhance } from '$app/forms'
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
+  import ErrorNotice from '$lib/components/error-notice.svelte'
+  import PageFrame from '$lib/components/page/page-frame.svelte'
+  import PageHeader from '$lib/components/page/page-header.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import { shownErrorOf } from '$lib/errors/agent-report'
+  import type { PageProps as ModulePageProps } from '$lib/module-kit/types'
+  import { docTitle } from '$lib/shell/title'
+  import { editDraft, newDraft, proposalDraft } from '../../../form'
+  import { VISIBILITIES, VISIBILITY_COPY } from '../../../types'
+  import AvailabilityPanel from '../../../ui/availability-panel.svelte'
+  import CalendarViews from '../../../ui/calendar-views.svelte'
+  import EventDialog from '../../../ui/event-dialog.svelte'
+  import {
+    isoWeek,
+    shiftDate,
+    VIEW_LABELS,
+    VIEWS,
+    type View,
+  } from '../../../ui/layout'
+  import ProposalCard from '../../../ui/proposal-card.svelte'
+  import ReminderSetting from '../../../ui/reminder-setting.svelte'
+  import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
+
+  /**
+   * /m/calendar: your calendar by day, week or month; the event dialog;
+   * colleagues' availability; appointments found in your mail (K7) to accept,
+   * edit or dismiss (?proposal=<id> opens one in the dialog).
+   */
+  type PageProps = ModulePageProps<typeof load, typeof actions>
+  let { data, form }: PageProps = $props()
+
+  const base = resolve('/m/calendar')
+  /** The signed-in person (the core layout's data, as page.data gives it to a module page). */
+  const me = $derived(page.data.user as { id: string } | null | undefined)
+
+  /** The address for a view and day, keeping the people picked for availability. */
+  function href(view: View, date: string): string {
+    const q = [
+      `view=${view}`,
+      `date=${date}`,
+      ...data.availability.selected.map((id) => `with=${encodeURIComponent(id)}`),
+    ]
+    return `${base}?${q.join('&')}`
+  }
+
+  let draft = $state<EventDraft | null>(null)
+  let dialogOpen = $state(false)
+  /** Bumped per opening, so the dialog starts fresh from its draft. */
+  let opened = $state(0)
+
+  /** The form result when the dialog opened: an older failure is not this dialog's. */
+  let formAtOpen = $state<PageProps['form']>(null)
+
+  function show(next: EventDraft) {
+    draft = next
+    formAtOpen = form
+    opened += 1
+    dialogOpen = true
+  }
+  const onopen = (o: OccurrenceDto) => show(editDraft(o))
+  const inbox = resolve('/m/email/inbox')
+  /** The mail in Email › Inbox (its ?box= and ?m=, as the inbox reads them). */
+  const mailHrefOf = (mail: { mailboxId: string; messageId: string }): string =>
+    `${inbox}?${new URLSearchParams({ box: mail.mailboxId, m: mail.messageId })}`
+  function editProposal(id: string) {
+    const p = data.proposals.find((x) => x.id === id)
+    if (p) show(proposalDraft(p, data.defaultVisibility as Visibility))
+  }
+
+  // Edit from the mail (a link with ?proposal=): the dialog opens once the page shows.
+  onMount(() => {
+    if (data.editProposal) editProposal(data.editProposal)
+  })
+  const oncreate = (day: string, time: string | null) =>
+    show(
+      newDraft({
+        day,
+        time,
+        timeZone: data.timeZone,
+        visibility: data.defaultVisibility as Visibility,
+      }),
+    )
+
+  const dialogError = $derived(
+    dialogOpen &&
+      form !== formAtOpen &&
+      form &&
+      'action' in form &&
+      (form.action === 'save' ||
+        form.action === 'delete' ||
+        form.action === 'addCall' ||
+        form.action === 'removeCall')
+      ? shownErrorOf(form)
+      : null,
+  )
+  const prefsError = $derived(
+    form && 'action' in form && form.action === 'preferences' ? shownErrorOf(form) : null,
+  )
+  const reminderError = $derived(
+    form && 'action' in form && form.action === 'reminder' ? shownErrorOf(form) : null,
+  )
+  const weekNumbersError = $derived(
+    form && 'action' in form && form.action === 'weekNumbers' ? shownErrorOf(form) : null,
+  )
+  const selectClass = 'border-input bg-background h-8 rounded-md border px-2 text-xs'
+</script>
+
+<svelte:head><title>{docTitle('Calendar')}</title></svelte:head>
+
+<PageFrame testid="calendar-area">
+  <PageHeader title="Calendar" part="calendar">
+    {#snippet info()}
+      <p>
+        Your appointments, and when colleagues are free. Colleagues see only what you choose per
+        event.
+      </p>
+    {/snippet}
+    {#snippet actions()}
+      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">New event</Button
+      >
+    {/snippet}
+  </PageHeader>
+
+  <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-1">
+      <Button
+        href={href(data.view, shiftDate(data.view, data.date, -1))}
+        variant="outline"
+        size="sm"
+        aria-label="Previous {data.view}">‹</Button
+      >
+      <Button href={href(data.view, data.today)} variant="outline" size="sm">Today</Button>
+      <Button
+        href={href(data.view, shiftDate(data.view, data.date, 1))}
+        variant="outline"
+        size="sm"
+        aria-label="Next {data.view}">›</Button
+      >
+      <h2 class="ml-2 text-sm font-semibold" data-testid="calendar-heading">
+        {data.heading}
+        {#if data.weekNumbers && data.view !== 'month'}
+          <span
+            class="ml-1.5 rounded border border-border px-1.5 py-0.5 text-[13px] font-normal text-muted-foreground tabular-nums"
+            data-testid="calendar-week-number">Week {isoWeek(data.days[0])}</span
+          >
+        {/if}
+      </h2>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <form
+        method="POST"
+        action="?/weekNumbers"
+        use:enhance={() =>
+          async ({ update }) =>
+            update({ reset: false })}
+      >
+        <WeekNumbersToggle on={data.weekNumbers} />
+      </form>
+      <nav class="flex rounded-md border border-border p-0.5" aria-label="Calendar view">
+        {#each VIEWS as v (v)}
+          <a
+            href={href(v, data.date)}
+            aria-current={data.view === v ? 'page' : undefined}
+            class="rounded px-3 py-1 text-xs {data.view === v
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground hover:text-foreground'}"
+            data-testid="calendar-view-{v}">{VIEW_LABELS[v]}</a
+          >
+        {/each}
+      </nav>
+    </div>
+  </div>
+  {#if weekNumbersError}<ErrorNotice {...weekNumbersError} class="mt-2 text-[13px]" />{/if}
+
+  {#if data.proposals.length > 0}
+    <section
+      class="mt-5 grid gap-2"
+      aria-labelledby="calendar-proposals-heading"
+      data-testid="calendar-proposals"
+    >
+      <h2 id="calendar-proposals-heading" class="text-sm font-semibold">From your mail</h2>
+      <div class="grid gap-2 md:grid-cols-2">
+        {#each data.proposals as p (p.id)}
+          <ProposalCard
+            proposal={p}
+            heading="Appointment found in your mail"
+            onedit={() => editProposal(p.id)}
+            mailHref={mailHrefOf(p.mail)}
+          />
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <div class="min-w-0">
+      {#key `${data.view}:${data.date}`}
+        <CalendarViews
+          view={data.view}
+          days={data.days}
+          month={data.date.slice(0, 7)}
+          today={data.today}
+          timeZone={data.timeZone}
+          occurrences={data.occurrences}
+          dayHref={(day) => href('day', day)}
+          {onopen}
+          {oncreate}
+          onshift={(direction) => goto(href(data.view, shiftDate(data.view, data.date, direction)))}
+          weekNumbers={data.weekNumbers}
+          columnsKey={me ? `ee.calendar.week-columns.${me.id}` : undefined}
+        />
+      {/key}
+      <p class="mt-2 text-xs text-muted-foreground">
+        Times in {data.timeZone.replaceAll('_', ' ')}.
+      </p>
+    </div>
+
+    <aside class="grid content-start gap-6">
+      <AvailabilityPanel
+        members={data.members}
+        selected={data.availability.selected}
+        people={data.availability.people}
+        days={data.availability.days}
+        timeZone={data.timeZone}
+        hidden={{ view: data.view, date: data.date }}
+      />
+
+      <form
+        method="POST"
+        action="?/preferences"
+        class="grid gap-2"
+        use:enhance={() =>
+          async ({ update }) =>
+            update({ reset: false })}
+        data-testid="calendar-preferences"
+      >
+        <label for="calendar-default-visibility" class="text-sm font-semibold"
+          >New events by default</label
+        >
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            id="calendar-default-visibility"
+            name="defaultVisibility"
+            class={selectClass}
+            value={data.defaultVisibility}
+          >
+            {#each VISIBILITIES as v (v)}<option value={v}>{VISIBILITY_COPY[v].label}</option
+              >{/each}
+          </select>
+          <Button type="submit" variant="outline" size="sm">Save</Button>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          {VISIBILITY_COPY[data.defaultVisibility as Visibility].colleagues}
+        </p>
+        {#if prefsError}<ErrorNotice {...prefsError} class="text-xs" />{/if}
+      </form>
+
+      <ReminderSetting minutes={data.reminderMinutes} error={reminderError} />
+    </aside>
+  </div>
+</PageFrame>
+
+{#if draft}
+  {#key opened}
+    <EventDialog
+      bind:open={dialogOpen}
+      {draft}
+      members={data.members}
+      timeZones={data.timeZones}
+      error={dialogError?.error ?? null}
+      agent={dialogError?.agent ?? null}
+    />
+  {/key}
+{/if}

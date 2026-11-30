@@ -2,7 +2,7 @@ import type { ModuleManifest } from '$lib/kernel/modules'
 
 export const CALENDAR_MODULE_ID = 'calendar'
 
-/** The agent's writes wait on the company's approval mode (APPROVAL_REQUIRED_TOOLS). */
+/** The agent's writes wait on the company's approval mode (the manifest's approvalGated). */
 export const CALENDAR_WRITE_TOOLS = [
   'calendar.create_event',
   'calendar.update_event',
@@ -29,7 +29,8 @@ export const CALENDAR_TOOL_NAMES = [
  * a company-visible event, "Busy" for a busy one and "Out of office" for a
  * private one; the owner and admins see no more. An official plugin (seeded
  * on once; Settings → Plugins switches it off); the people's surface is
- * /m/calendar, the agent's is these tools.
+ * /m/calendar, the agent's is these tools. An official module (plan/phase-module-releases.md §10): the core
+ * loads it from its bundle (official.ts), so its gate and seeding are data here.
  */
 export const calendarManifest: ModuleManifest = {
   id: CALENDAR_MODULE_ID,
@@ -38,5 +39,7 @@ export const calendarManifest: ModuleManifest = {
   description:
     'Your appointments by day, week and month, and when colleagues are free — busy, out of office or in a company meeting.',
   tools: [...CALENDAR_TOOL_NAMES],
+  approvalGated: [...CALENDAR_WRITE_TOOLS],
+  system: true,
   permissions: { roles: ['admin', 'agent'] },
 }

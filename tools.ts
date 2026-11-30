@@ -214,7 +214,7 @@ async function liveDeps(): Promise<CalendarDeps> {
 }
 
 async function liveProposalDeps(): Promise<ProposalDeps> {
-  const { proposalDeps } = await import('$lib/server/calendar/mail-proposals')
+  const { proposalDeps } = await import('./mail-live')
   return proposalDeps()
 }
 

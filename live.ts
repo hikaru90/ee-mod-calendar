@@ -22,7 +22,7 @@ export function calendarDeps(): Promise<CalendarDeps> {
     const { appSql, createScopedDrizzle } = await import('$lib/server/db')
     const { getUserRole } = await import('$lib/server/auth/user-role')
     const { dbMemberStore } = await import('$lib/server/members/db-store')
-    const { liveCalendarCalls } = await import('$lib/server/calendar/calls-port')
+    const { liveCalendarCalls } = await import('./calls-live')
     return {
       store: dbCalendarStore(createScopedDrizzle(appSql)),
       members: async () => (await dbMemberStore.listMembers()).map((m) => ({ id: m.id, name: m.name, email: m.email })),
