@@ -1,6 +1,6 @@
 /**
  * Booking pages (Contribute 70ec4809): a member's bookable windows and slot length behind a public
- * link, and the bookings guests made on it. Company-level tables (migration 0210), like
+ * link, and the bookings guests made on it. Company-level tables (migration 0212), like
  * calendar_events: who sees what is decided in booking.ts.
  */
 
