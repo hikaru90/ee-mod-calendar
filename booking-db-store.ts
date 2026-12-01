@@ -3,7 +3,7 @@ import { asc, eq, inArray } from 'drizzle-orm'
 import { calendarBookingPages, calendarBookings } from '$lib/server/db/calendar.schema'
 import type { AppDatabase } from '$lib/server/db/context'
 
-/** BookingStore over Postgres (company-level tables, migration 0207). */
+/** BookingStore over Postgres (company-level tables, migration 0210). */
 export function dbBookingStore(db: AppDatabase): BookingStore {
   return {
     async insertPage(row) {
