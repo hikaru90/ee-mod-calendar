@@ -55,6 +55,9 @@ describe('appointment reading: the prompt', () => {
     expect(system!.role).toBe('system')
     expect(system!.content).toContain('"appointment"')
     expect(system!.content).toContain('"participants"')
+    // Events the reader registered for or is invited to are appointments too (wish aa3ce5a4).
+    expect(system!.content).toMatch(/registered for/)
+    expect(system!.content).not.toMatch(/newsletters, automatic notifications and invitations from calendar systems are null/)
     expect(user!.content).toContain('Europe/Berlin')
     expect(user!.content).toContain('2026-11-12T09:01:00.000Z')
     const data = JSON.parse(user!.content.slice(user!.content.indexOf('{')))
@@ -106,8 +109,15 @@ describe('appointment reading: validating the answer', () => {
     expect(() => parseAppointmentOutput(answer(self), ctx)).toThrow(/reader/)
   })
 
+  it('an event the reader attends (a talk, a networking evening) comes with no guests: a proposal without attendees', () => {
+    const talk = { appointment: { ...hit.appointment, title: 'Talk: AI in SMEs', location: 'Impact Hub, Berlin', call: null, participants: [] } }
+    const out = parseAppointmentOutput(answer(talk), ctx)
+    expect(out?.attendees).toEqual([])
+    expect(out?.location).toBe('Impact Hub, Berlin')
+  })
+
   it('refuses a missing guest list, a bad zone, a non-time and an end before the start', () => {
-    expect(() => parseAppointmentOutput(answer({ appointment: { ...hit.appointment, participants: [] } }), ctx)).toThrow()
+    expect(() => parseAppointmentOutput(answer({ appointment: { ...hit.appointment, participants: undefined } }), ctx)).toThrow()
     expect(() => parseAppointmentOutput(answer({ appointment: { ...hit.appointment, time_zone: 'Berlin' } }), ctx)).toThrow(/time zone/)
     expect(() => parseAppointmentOutput(answer({ appointment: { ...hit.appointment, start: 'Thursday 3pm' } }), ctx)).toThrow(/wall time/)
     expect(() => parseAppointmentOutput(answer({ appointment: { ...hit.appointment, end: '2026-11-19T14:00' } }), ctx)).toThrow(/after/)

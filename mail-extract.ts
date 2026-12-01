@@ -77,7 +77,6 @@ const appointmentSchema = z
         call: said(CALENDAR_LIMITS.location),
         participants: z
           .array(z.object({ email: z.string().trim().min(3).max(CALENDAR_LIMITS.email), name: said(CALENDAR_LIMITS.attendeeName) }).strict())
-          .min(1)
           .max(CALENDAR_LIMITS.attendees),
       })
       .strict()
@@ -101,15 +100,17 @@ const JSON_SCHEMA = `{
 
 export function buildAppointmentMessages(ctx: AppointmentContext): ChatMessage[] {
   const system = [
-    'You read one email that a person (the reader) received and decide whether it settles an appointment between the reader and the other people on the mail: a call, a video meeting or a meeting in person, at one concrete time that both sides have agreed on (for example the reader proposed a time and the sender confirms it, or the sender confirms a time and the reader asked for it).',
+    'You read one email that a person (the reader) received and decide whether it gives the reader an appointment for their calendar at one concrete date and time. Two kinds count:',
+    '(a) an appointment between the reader and the other people on the mail: a call, a video meeting or a meeting in person that both sides have agreed on (for example the reader proposed a time and the sender confirms it, or the sender confirms a time and the reader asked for it);',
+    '(b) an event the reader registered for or is personally invited to: a talk, a webinar, a workshop, a conference, a networking event, a meetup, with its date, time and place or join link (for example a registration confirmation, a ticket, or a personal invitation).',
     'Return JSON only, exactly this schema:',
     JSON_SCHEMA,
     'Rules:',
-    '- appointment is null unless a concrete date and time is agreed. Open suggestions, several options still to choose from, questions, cancellations, newsletters, automatic notifications and invitations from calendar systems are null.',
+    '- appointment is null unless a concrete date and time is set. Open suggestions, several options still to choose from, questions, cancellations, invitations from calendar systems (they carry their own calendar file) and mass mailings that merely advertise an event the reader has not registered for are null.',
     '- Resolve relative days ("Thursday", "tomorrow", "next week Monday") against the date the mail was received.',
     '- time_zone: the zone stated or clearly meant in the mail; otherwise the reader’s time zone.',
     '- end: the end that was agreed; if only a length was said, start plus that length; if nothing was said, 30 minutes after start for a call and 60 minutes for a meeting.',
-    '- participants: the people from the mail’s From, To or Cc who take part, spelled exactly as in those fields. Never the reader. At least one.',
+    '- participants: the people from the mail’s From, To or Cc who take part with the reader, spelled exactly as in those fields. Never the reader. For an event of kind (b) usually empty: never an organiser’s or a no-reply address.',
     '- Use only what the mail says. Never invent a link, a place or a person.',
   ].join('\n')
   const body = ctx.mail.text !== null ? { body_text: ctx.mail.text.slice(0, APPOINTMENT_BODY_CHARS) } : { body_html: (ctx.mail.html ?? '').slice(0, APPOINTMENT_BODY_CHARS) }
