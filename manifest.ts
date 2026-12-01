@@ -13,6 +13,8 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.set_reminder',
   'calendar.add_call',
   'calendar.invite_to_call',
+  'calendar.create_booking_page',
+  'calendar.update_booking_page',
   'calendar.remove_call',
 ] as const
 
@@ -21,6 +23,8 @@ export const CALENDAR_TOOL_NAMES = [
   'calendar.free_busy',
   'calendar.proposals',
   'calendar.settings_get',
+  'calendar.booking_pages',
+  'calendar.bookings',
   ...CALENDAR_WRITE_TOOLS,
 ] as const
 

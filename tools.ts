@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { actsAsMember } from '$lib/kernel/principals'
 import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
+import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
 import { addCall, inviteToCall, removeCall } from './event-calls'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
@@ -43,6 +44,8 @@ export type CalendarToolDeps = {
   agentPerson?: (ctx: ToolContext) => Promise<string | null>
   /** Appointments found in mail (calendar + proposals + the mail side). */
   proposalDeps?: () => Promise<ProposalDeps>
+  /** Booking pages (calendar + the booking tables). */
+  bookingDeps?: () => Promise<BookingDeps>
   now?: () => Date
 }
 
@@ -168,6 +171,38 @@ const reminderInput = z
       .describe(`minutes before each event: one of ${REMINDER_CHOICES.join(', ')} (0 = when it starts); null = no reminders`),
   })
   .strict()
+const bookingWindow = z
+  .object({
+    weekday: z.number().int().min(0).max(6).describe('Monday = 0 … Sunday = 6'),
+    start: z.string().describe('HH:mm, in the page’s time zone'),
+    end: z.string().describe('HH:mm, after start'),
+  })
+  .strict()
+const bookingFields = {
+  title: z.string().min(1).describe('what guests book, e.g. "Intro call"'),
+  duration_minutes: z.number().int().min(BOOKING_LIMITS.minDuration).max(BOOKING_LIMITS.maxDuration).describe('slot length in minutes'),
+  windows: z.array(bookingWindow).min(1).max(BOOKING_LIMITS.windows).describe('the bookable windows per weekday'),
+  time_zone: z.string().describe('IANA time zone of the windows, e.g. Europe/Berlin'),
+  horizon_days: z.number().int().min(1).max(BOOKING_LIMITS.maxHorizonDays).optional().describe('how many days ahead guests can book (default 14)'),
+  notice_minutes: z.number().int().min(0).max(BOOKING_LIMITS.maxNoticeMinutes).optional().describe('how long before a slot booking closes (default 120)'),
+}
+const createBookingPageInput = z.object(bookingFields).strict()
+const updateBookingPageInput = z
+  .object({
+    id: z.string().min(1).describe('the booking page'),
+    ...Object.fromEntries(Object.entries(bookingFields).map(([k, v]) => [k, v.optional()])),
+    active: z.boolean().optional().describe('false switches the public link off'),
+  })
+  .strict()
+const listBookingsInput = z.object({ page_id: z.string().min(1).optional().describe('only this booking page') }).strict()
+const bookingInput = (i: Record<string, unknown>) => ({
+  title: i.title,
+  durationMinutes: i.duration_minutes,
+  windows: i.windows,
+  timeZone: i.time_zone,
+  horizonDays: i.horizon_days,
+  noticeMinutes: i.notice_minutes,
+})
 const inviteToCallInput = z
   .object({
     id: z.string().min(1).describe('the event (a timed event that does not repeat)'),
@@ -233,6 +268,11 @@ async function liveProposalDeps(): Promise<ProposalDeps> {
 }
 
 /** An agent principal that IS a person (their API key): that member's id, else null. */
+async function liveBookingDeps(): Promise<BookingDeps> {
+  const { bookingDeps } = await import('./live')
+  return bookingDeps()
+}
+
 async function liveAgentPerson(ctx: ToolContext): Promise<string | null> {
   const { getUserRole } = await import('$lib/server/auth/user-role')
   return (await getUserRole(ctx.principal.id)) ? ctx.principal.id : null
@@ -242,6 +282,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
   const deps = opts.deps ?? liveDeps
   const agentPerson = opts.agentPerson ?? liveAgentPerson
   const proposalDeps = opts.proposalDeps ?? liveProposalDeps
+  const bookingDeps = opts.bookingDeps ?? liveBookingDeps
   const clock = opts.now ?? (() => new Date())
 
   async function actorOf(ctx: ToolContext): Promise<Actor> {
@@ -331,6 +372,27 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           reminder_minutes: await reminderMinutes(d, actor),
         }
       },
+    },
+    {
+      name: 'calendar.booking_pages',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'The booking pages of the person you work for (like Google/Teams booking pages): title, slot length, bookable windows, time zone, whether it is on, and its public link path (/book/<slug>; put the company origin in front).',
+      auditClass: 'read',
+      inputSchema: z.object({}).strict(),
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx) => ({ pages: await listBookingPages(await bookingDeps(), await actorOf(ctx)) }),
+    },
+    {
+      name: 'calendar.bookings',
+      module: CALENDAR_MODULE_ID,
+      summary: 'The times guests booked on the booking pages of the person you work for (one page with page_id), soonest first: guest name and email, start, end, the calendar event.',
+      auditClass: 'read',
+      inputSchema: listBookingsInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => ({
+        bookings: await listBookings(await bookingDeps(), await actorOf(ctx), { pageId: listBookingsInput.parse(input).page_id }),
+      }),
     },
     {
       name: 'calendar.create_event',
@@ -508,6 +570,34 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       handler: async (ctx, input) => {
         const i = inviteToCallInput.parse(input)
         return inviteToCall(await deps(), await actorOf(ctx), i.id, { guests: i.guests, externalUrl: i.external_url })
+      },
+    },
+    {
+      name: 'calendar.create_booking_page',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'Make a booking page for the person you work for: bookable windows per weekday and a slot length. Its public link (no sign-in) shows the free slots from their calendar; a guest picks one with name and email, which puts an event with a video call on their calendar and mails the guest the join link.',
+      auditClass: 'mutate',
+      approvalRisk: 'external',
+      activity: (input: { title?: string }) => `Made the booking page ${input.title ?? ''}`.trim(),
+      inputSchema: createBookingPageInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => ({
+        page: await createBookingPage(await bookingDeps(), await actorOf(ctx), bookingInput(createBookingPageInput.parse(input))),
+      }),
+    },
+    {
+      name: 'calendar.update_booking_page',
+      module: CALENDAR_MODULE_ID,
+      summary: 'Change a booking page of the person you work for: title, slot length, windows, time zone, how far ahead, the notice; active false switches its public link off (true back on).',
+      auditClass: 'mutate',
+      approvalRisk: 'external',
+      activity: (input: { id?: string }) => `Changed booking page ${input.id ?? ''}`.trim(),
+      inputSchema: updateBookingPageInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => {
+        const i = updateBookingPageInput.parse(input) as Record<string, unknown> & { id: string; active?: boolean }
+        return { page: await updateBookingPage(await bookingDeps(), await actorOf(ctx), i.id, { ...bookingInput(i), active: i.active }) }
       },
     },
     {

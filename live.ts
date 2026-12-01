@@ -42,3 +42,18 @@ export async function timeZoneFor(userId: string): Promise<string> {
   const { getUserPreferredTimezone } = await import('$lib/server/memory/user-timezone')
   return getUserPreferredTimezone(userId)
 }
+
+let bookingPromise: Promise<import('./booking').BookingDeps> | null = null
+
+/** Booking pages (Contribute 70ec4809): the calendar deps and the booking tables over the app pool. */
+export function bookingDeps(): Promise<import('./booking').BookingDeps> {
+  bookingPromise ??= (async () => {
+    const { appSql, createScopedDrizzle } = await import('$lib/server/db')
+    const { dbBookingStore } = await import('./booking-db-store')
+    return { calendar: await calendarDeps(), bookings: dbBookingStore(createScopedDrizzle(appSql)) }
+  })().catch((err) => {
+    bookingPromise = null
+    throw err
+  })
+  return bookingPromise
+}

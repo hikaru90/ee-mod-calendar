@@ -3,8 +3,21 @@
   "version": "1.0.0",
   "coreApi": "^1.0.0",
   "mounts": [
-    { "prefix": "/m/calendar", "kind": "page" },
-    { "prefix": "/api/timeline/calendar-overlay", "kind": "api" }
+    {
+      "prefix": "/m/calendar",
+      "kind": "page"
+    },
+    {
+      "prefix": "/api/timeline/calendar-overlay",
+      "kind": "api"
+    },
+    {
+      "prefix": "/book",
+      "kind": "page"
+    }
   ],
-  "ports": ["calendar.mail-scan", "calendar.reminders"]
+  "ports": [
+    "calendar.mail-scan",
+    "calendar.reminders"
+  ]
 }
