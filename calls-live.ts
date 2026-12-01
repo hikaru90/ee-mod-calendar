@@ -20,6 +20,12 @@ const CODE: Record<CallsRefusalCode, CalendarError['code']> = {
   unavailable: 'upstream',
 }
 
+function refusal(out: { code: CallsRefusalCode; message: string }): CalendarError {
+  const code = CODE[out.code]
+  if (!code) throw new Error(`calendar: unmapped Calls error code "${out.code}"`)
+  return new CalendarError(code, `Calls: ${out.message}`)
+}
+
 const scheduler = () => getPort<CallsScheduler>('calls.scheduler')
 
 export function liveCalendarCalls(): CalendarCallsPort {
@@ -27,9 +33,12 @@ export function liveCalendarCalls(): CalendarCallsPort {
     async book(userId, input) {
       const out = await (await scheduler()).book(userId, input)
       if (out.ok) return { callId: out.callId, invited: out.invited }
-      const code = CODE[out.code]
-      if (!code) throw new Error(`calendar: unmapped Calls error code "${out.code}"`)
-      throw new CalendarError(code, `Calls: ${out.message}`)
+      throw refusal(out)
+    },
+    async invite(userId, callId, input) {
+      const out = await (await scheduler()).inviteGuests(userId, callId, input)
+      if (out.ok) return { invited: out.invited }
+      throw refusal(out)
     },
     async canJoin(userId, callId) {
       return (await scheduler()).canJoin(userId, callId)

@@ -1,7 +1,7 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
 import { CalendarError } from './errors'
-import { assertOwner, createEvent, eventDto, membersById, viewerOf, visibleRow, type Actor } from './service'
+import { assertOwner, createEvent, eventDto, membersById, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 
 /**
  * A call on an event (plan/calendar.md K3, Contribute df14e05a: "call
@@ -36,6 +36,8 @@ export type CalendarCallsPort = {
   book(userId: string, input: CallBooking): Promise<{ callId: string; invited: number }>
   /** Whether the person is in this call (can see and join it). */
   canJoin(userId: string, callId: string): Promise<boolean>
+  /** Invite more people outside the company to a meeting this person set up: each gets the call link by email. */
+  invite(userId: string, callId: string, input: { guests: string[]; timeZone: string }): Promise<{ invited: number }>
 }
 
 const invalid = (message: string) => new CalendarError('invalid', message)
@@ -131,6 +133,43 @@ export async function createEventWithCall(
       await d.store.deleteEvent(row.id)
       await d.audit({ type: 'calendar.event_deleted', principalId: (await viewerOf(d, actor)).principalId, payload: { id: row.id } })
     }
+    throw err
+  }
+}
+
+/**
+ * Send the meeting link to people outside the company (Contribute e252d43d): the addresses become
+ * guests of the person's own event and get the call link by email. An event with a call invites
+ * just the newcomers (updateEvent does it, the same as adding guests in the event dialog; an
+ * address already a guest is skipped); an event without one gets a call booked for its slot, and
+ * the booking invites its guests. When the booking is refused, the guest list is put back.
+ */
+export async function inviteToCall(
+  d: CalendarDeps,
+  actor: Actor,
+  rawId: unknown,
+  input: { guests: unknown; externalUrl?: unknown },
+): Promise<{ event: EventDto; invited: number }> {
+  const v = await viewerOf(d, actor)
+  const { row, guests: before } = await visibleRow(d, v, rawId)
+  assertOwner(v, row)
+  if (!Array.isArray(input.guests) || input.guests.length === 0) throw invalid('Give at least one email address to send the meeting link to.')
+  callsOf(d)
+  const externalUrl = optionalId(input.externalUrl, 'A call link')
+  if (row.callId !== null && externalUrl !== null) {
+    throw invalid('This event already has a call: the link goes to its guests; remove the call first to use another provider.')
+  }
+  const kept = before.map((g) => (g.memberId !== null ? { memberId: g.memberId, role: g.role } : { email: g.email!, name: g.name ?? undefined, role: g.role }))
+  const had = new Set(before.filter((g) => g.email !== null).map((g) => g.email!))
+  const updated = await updateEvent(d, actor, row.id, { attendees: [...kept, ...(input.guests as unknown[])] })
+  const after = await d.store.attendees([row.id])
+  const newcomers = after.filter((a) => a.email !== null && !had.has(a.email)).length
+  if (row.callId !== null) return { event: updated, invited: newcomers }
+  try {
+    const event = await addCall(d, actor, row.id, { externalUrl })
+    return { event, invited: after.filter((a) => a.email !== null && a.rsvp !== 'declined').length }
+  } catch (err) {
+    await d.store.replaceAttendees(row.id, before)
     throw err
   }
 }

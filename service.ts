@@ -646,11 +646,26 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
   }
   await d.store.updateEvent(row.id, patch)
   let attendees = current
+  let invited: number | null = null
   if (guests !== undefined) {
     attendees = guestRows(d, row.id, guests, at, current)
     await d.store.replaceAttendees(row.id, attendees)
+    // An event with a call: people outside the company added as guests get the call link by email
+    // (Contribute e252d43d). When Calls refuses, the guest list is put back as it was.
+    const had = new Set(current.filter((g) => g.email !== null).map((g) => g.email!))
+    const newcomers = attendees.filter((g) => g.email !== null && !had.has(g.email)).map((g) => g.email!)
+    if (row.callId !== null && newcomers.length > 0) {
+      if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so new guests cannot get the call link')
+      try {
+        invited = (await d.calls.invite(row.ownerId, row.callId, { guests: newcomers, timeZone: row.timeZone })).invited
+      } catch (err) {
+        await d.store.replaceAttendees(row.id, current)
+        throw err
+      }
+    }
   }
   await d.audit({ type: 'calendar.event_updated', principalId: v.principalId, payload: { id: row.id, fields: changed } })
+  if (invited !== null) await d.audit({ type: 'calendar.call_guests_invited', principalId: v.principalId, payload: { id: row.id, invited } })
   return eventDto((await d.store.getEvent(row.id))!, attendees, members, v)
 }
 

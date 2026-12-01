@@ -1,13 +1,14 @@
 import type { CalendarCallsPort, CallBooking } from './event-calls'
 import { describe, expect, it } from 'vitest'
 import { CalendarError } from './errors'
-import { addCall, createEventWithCall, removeCall } from './event-calls'
+import { addCall, createEventWithCall, inviteToCall, removeCall } from './event-calls'
 import { createEvent, deleteEvent, getEvent, listCalendar, updateEvent } from './service'
 import { agent, fixture, timed, user } from './test-fixtures'
 
 /** Calls as the calendar reaches them: books meetings, knows which calls a person is in. */
 function fakeCalls(opts: { refuse?: string } = {}) {
   const booked: Array<CallBooking & { userId: string }> = []
+  const invites: Array<{ userId: string; callId: string; guests: string[]; timeZone: string }> = []
   const joinable = new Map<string, Set<string>>([['call-of-ben', new Set(['ben', 'ana'])]])
   const port: CalendarCallsPort = {
     async book(userId, input) {
@@ -20,8 +21,13 @@ function fakeCalls(opts: { refuse?: string } = {}) {
     async canJoin(userId, callId) {
       return joinable.get(callId)?.has(userId) ?? false
     },
+    async invite(userId, callId, input) {
+      if (opts.refuse) throw new CalendarError('invalid', opts.refuse)
+      invites.push({ userId, callId, ...input })
+      return { invited: input.guests.length }
+    },
   }
-  return { port, booked }
+  return { port, booked, invites }
 }
 
 function setup(opts: { refuse?: string } = {}) {
@@ -137,5 +143,46 @@ describe('a call on an event', () => {
     const nov = { from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }
     expect(await listCalendar(refused.deps, user('ana'), nov)).toEqual([])
     expect(refused.events.map((e) => e.type)).toEqual(['calendar.event_created', 'calendar.event_deleted'])
+  })
+})
+
+describe('sending the meeting link to people outside the company (calendar.invite_to_call)', () => {
+  it('adding an outside guest to an event with a call (the event dialog) sends them the link too', async () => {
+    const { deps, invites } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '10:45', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    await updateEvent(deps, user('ana'), e.id, { attendees: [{ memberId: 'ben' }, { email: 'tom@partner.example' }] })
+    expect(invites).toEqual([{ userId: 'ana', callId: 'call-1', guests: ['tom@partner.example'], timeZone: 'Europe/Berlin' }])
+    await updateEvent(deps, user('ana'), e.id, { title: 'Renamed' })
+    expect(invites).toHaveLength(1)
+  })
+
+  it('an event with a call: the newcomers become guests and get the link; an address already a guest is skipped', async () => {
+    const { deps, invites, events } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '10:45', { attendees: [{ email: 'mara@client.example' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    const out = await inviteToCall(deps, user('ana'), e.id, { guests: [{ email: 'Mara@client.example' }, { email: 'tom@partner.example', name: 'Tom' }] })
+    expect(invites).toEqual([{ userId: 'ana', callId: 'call-1', guests: ['tom@partner.example'], timeZone: 'Europe/Berlin' }])
+    expect(out.invited).toBe(1)
+    expect(out.event.attendees.map((a) => a.email).sort()).toEqual(['mara@client.example', 'tom@partner.example'])
+    expect(events.at(-1)).toEqual({ type: 'calendar.call_guests_invited', principalId: 'ana', payload: { id: e.id, invited: 1 } })
+  })
+
+  it('an event without a call: one is booked for its slot with the new guests', async () => {
+    const { deps, booked } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00'))
+    const out = await inviteToCall(deps, user('ana'), e.id, { guests: [{ email: 'tom@partner.example' }] })
+    expect(booked[0]).toMatchObject({ guests: ['tom@partner.example'], memberIds: [] })
+    expect(out.event.callId).toBe('call-1')
+    expect(out.invited).toBe(1)
+  })
+
+  it('when Calls refuses, the guest list is put back; only the owner sends; at least one address', async () => {
+    const { deps } = setup({ refuse: 'Calls is not set up.' })
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await expect(inviteToCall(deps, user('ana'), e.id, { guests: [{ email: 'tom@partner.example' }] })).rejects.toThrow(/not set up/)
+    expect((await getEvent(deps, user('ana'), e.id)).attendees.map((a) => a.email)).toEqual([null])
+    await expect(inviteToCall(deps, user('ben'), e.id, { guests: [{ email: 'x@y.example' }] })).rejects.toBeInstanceOf(CalendarError)
+    await expect(inviteToCall(deps, user('ana'), e.id, { guests: [] })).rejects.toThrow(/at least one/)
   })
 })

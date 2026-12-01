@@ -12,6 +12,7 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.set_default_visibility',
   'calendar.set_reminder',
   'calendar.add_call',
+  'calendar.invite_to_call',
   'calendar.remove_call',
 ] as const
 

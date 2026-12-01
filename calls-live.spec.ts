@@ -30,17 +30,20 @@ describe('liveCalendarCalls (calls.scheduler port)', () => {
     await withCalls({
       book: async () => ({ ok: true, callId: 'c-1', invited: 2 }),
       canJoin: async (userId) => userId === 'ana',
+      inviteGuests: async (_u, _c, input) => ({ ok: true, invited: input.guests.length }),
     })
     const calls = liveCalendarCalls()
     expect(await calls.book('ana', booking)).toEqual({ callId: 'c-1', invited: 2 })
     expect(await calls.canJoin('ana', 'c-1')).toBe(true)
     expect(await calls.canJoin('ben', 'c-1')).toBe(false)
+    expect(await calls.invite('ana', 'c-1', { guests: ['x@y.example'], timeZone: 'Europe/Berlin' })).toEqual({ invited: 1 })
   })
 
   it('a Calls refusal is a CalendarError carrying Calls’ reason', async () => {
     await withCalls({
       book: async () => ({ ok: false, code: 'conflict', message: 'That room is taken.' }),
       canJoin: async () => false,
+      inviteGuests: async () => ({ ok: false, code: 'forbidden', message: 'Not your meeting.' }),
     })
     const err = await liveCalendarCalls()
       .book('ana', booking)

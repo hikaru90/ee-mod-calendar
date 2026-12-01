@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { actsAsMember } from '$lib/kernel/principals'
 import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
-import { addCall, removeCall } from './event-calls'
+import { addCall, inviteToCall, removeCall } from './event-calls'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
 import { reminderMinutes, setReminderMinutes } from './reminders'
@@ -166,6 +166,20 @@ const reminderInput = z
       .int()
       .nullable()
       .describe(`minutes before each event: one of ${REMINDER_CHOICES.join(', ')} (0 = when it starts); null = no reminders`),
+  })
+  .strict()
+const inviteToCallInput = z
+  .object({
+    id: z.string().min(1).describe('the event (a timed event that does not repeat)'),
+    guests: z
+      .array(z.object({ email: z.string().min(3), name: z.string().optional() }).strict())
+      .min(1)
+      .describe('people outside the company to send the meeting link to'),
+    external_url: z
+      .string()
+      .url()
+      .optional()
+      .describe('when the event has no call yet: book it on another provider’s link instead of our own call server'),
   })
   .strict()
 const addCallInput = z
@@ -478,6 +492,22 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
             externalUrl: i.external_url,
           }),
         }
+      },
+    },
+    {
+      name: 'calendar.invite_to_call',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'Send the meeting link of an event of the person you work for to people outside the company: they become guests of the event and get the video-call link by email. An event without a call gets one booked for its time; an address already invited is skipped.',
+      auditClass: 'external',
+      approvalRisk: 'external',
+      activity: (input: { id?: string; guests?: unknown[] }) =>
+        `Sent the meeting link of calendar event ${input.id ?? ''} to ${Array.isArray(input.guests) ? input.guests.length : 0} people`,
+      inputSchema: inviteToCallInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => {
+        const i = inviteToCallInput.parse(input)
+        return inviteToCall(await deps(), await actorOf(ctx), i.id, { guests: i.guests, externalUrl: i.external_url })
       },
     },
     {
