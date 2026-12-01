@@ -126,6 +126,7 @@
       </p>
     {/snippet}
     {#snippet actions()}
+      <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages">Booking pages</Button>
       <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">New event</Button
       >
     {/snippet}
