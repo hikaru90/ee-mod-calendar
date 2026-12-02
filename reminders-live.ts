@@ -9,19 +9,15 @@ import type { ReminderPush } from './reminders'
  */
 
 async function readerOf(memberId: string): Promise<{ locale: 'en' | 'de'; timeZone: string }> {
-  const { eq } = await import('drizzle-orm')
-  const { getDb, withDbUser } = await import('$lib/server/db')
-  const { userPreference } = await import('$lib/server/db/schema')
-  const { normalizeUiLocale } = await import('$lib/i18n/ui-locale')
+  const { withDbUser } = await import('$lib/server/db')
+  const { memberUiLocale } = await import('$lib/server/members/language-db')
   const { getUserPreferredTimezone } = await import('$lib/server/memory/user-timezone')
-  return withDbUser(memberId, async () => {
-    const [pref] = await getDb()
-      .select({ uiLocale: userPreference.preferredUiLocale })
-      .from(userPreference)
-      .where(eq(userPreference.userId, memberId))
-      .limit(1)
-    return { locale: normalizeUiLocale(pref?.uiLocale ?? 'en'), timeZone: await getUserPreferredTimezone(memberId) }
-  })
+  // Wish 1fa4af6f: the member's own language, else the company's default.
+  const locale = await memberUiLocale(memberId)
+  return withDbUser(memberId, async () => ({
+    locale,
+    timeZone: await getUserPreferredTimezone(memberId),
+  }))
 }
 
 export const liveReminderPush: ReminderPush = async (memberId, reminder) => {
@@ -30,7 +26,10 @@ export const liveReminderPush: ReminderPush = async (memberId, reminder) => {
   const payload = reminderNotification(reminder, await readerOf(memberId))
   const out = await pushToPerson(memberId, payload)
   if (out === null) return 'no_device'
-  if (out.sent === 0) throw new Error(`no device took the reminder (${out.failed} failed, ${out.removed} gone): ${out.errors.join('; ')}`)
+  if (out.sent === 0)
+    throw new Error(
+      `no device took the reminder (${out.failed} failed, ${out.removed} gone): ${out.errors.join('; ')}`,
+    )
   return 'sent'
 }
 
