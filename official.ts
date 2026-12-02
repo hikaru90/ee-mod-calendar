@@ -4,9 +4,9 @@
 // in Email › Inbox is the `calendar.mail-proposal` embed (embeds/). Its tables stay in the core's schema
 // (src/lib/server/db/calendar.schema.ts); its approval gate and system seeding are on the manifest.
 // Ports it gives the core: `calendar.mail-scan` (the inbox ingest's hook) and `calendar.reminders` (the
-// job-queue tick's reminder pass). It uses Calls' `calls.scheduler` and Email's `email.personal-mail`.
+// job-queue tick's reminder pass), and `calendar.call-events` (Calls places a call set up in it, wish 1f63200c). It uses Calls' `calls.scheduler` and Email's `email.personal-mail`.
 // start() provides the mail-reading job's handler to the core's job queue; stop() takes it back.
-import type { CalendarMailScan, CalendarReminders } from '$lib/ports/calendar'
+import type { CalendarCallEvents, CalendarMailScan, CalendarReminders } from '$lib/ports/calendar'
 import { CALENDAR_MAIL_PROPOSAL_JOB } from '$lib/server/job-queue/constants'
 import { provideModuleJobHandler } from '$lib/server/job-queue/module-jobs'
 import { calendarManifest } from './manifest'
@@ -21,7 +21,10 @@ function ports(): Record<string, unknown> {
   const reminders: CalendarReminders = {
     sendDue: async (now) => (await import('./reminders-live')).sendCalendarReminders(now),
   }
-  return { 'calendar.mail-scan': mailScan, 'calendar.reminders': reminders }
+  const callEvents: CalendarCallEvents = {
+    place: async (userId, event) => (await import('./call-events-live')).placeCallInCalendar(userId, event),
+  }
+  return { 'calendar.mail-scan': mailScan, 'calendar.reminders': reminders, 'calendar.call-events': callEvents }
 }
 
 export default {

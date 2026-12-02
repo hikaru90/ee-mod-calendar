@@ -1,7 +1,7 @@
 import type { CalendarCallsPort, CallBooking } from './event-calls'
 import { describe, expect, it } from 'vitest'
 import { CalendarError } from './errors'
-import { addCall, createEventWithCall, inviteToCall, removeCall } from './event-calls'
+import { addCall, createEventWithCall, inviteToCall, placeCallEvent, removeCall } from './event-calls'
 import { createEvent, deleteEvent, getEvent, listCalendar, updateEvent } from './service'
 import { agent, fixture, timed, user } from './test-fixtures'
 
@@ -184,5 +184,38 @@ describe('sending the meeting link to people outside the company (calendar.invit
     expect((await getEvent(deps, user('ana'), e.id)).attendees.map((a) => a.email)).toEqual([null])
     await expect(inviteToCall(deps, user('ben'), e.id, { guests: [{ email: 'x@y.example' }] })).rejects.toBeInstanceOf(CalendarError)
     await expect(inviteToCall(deps, user('ana'), e.id, { guests: [] })).rejects.toThrow(/at least one/)
+  })
+})
+
+describe('a call set up in Calls lands in the calendar (wish 1f63200c)', () => {
+  it('becomes an event of whoever set it up, carrying the call (its Join), with the invited colleagues as guests', async () => {
+    const { deps } = setup()
+    const e = await placeCallEvent(deps, 'ana', {
+      callId: 'call-of-ben',
+      title: 'Weekly sync',
+      startsAt: new Date('2026-11-16T09:00:00Z'),
+      endsAt: new Date('2026-11-16T09:30:00Z'),
+      timeZone: 'Europe/Berlin',
+      memberIds: ['ben'],
+    })
+    expect(e).toMatchObject({ ownerId: 'ana', title: 'Weekly sync', localStart: '2026-11-16T10:00', localEnd: '2026-11-16T10:30', callId: 'call-of-ben' })
+    expect(e.joinUrl).not.toBeNull()
+    expect(e.attendees.map((a) => a.memberId)).toEqual(['ben'])
+    const bens = await listCalendar(deps, user('ben'), { from: '2026-11-16T00:00:00Z', to: '2026-11-17T00:00:00Z' })
+    expect(bens.map((o) => o.event?.callId)).toEqual(['call-of-ben'])
+  })
+
+  it('only for a call the person is in', async () => {
+    const { deps } = setup()
+    await expect(
+      placeCallEvent(deps, 'ana', {
+        callId: 'call-of-cat',
+        title: 'X',
+        startsAt: new Date('2026-11-16T09:00:00Z'),
+        endsAt: new Date('2026-11-16T09:30:00Z'),
+        timeZone: 'Europe/Berlin',
+        memberIds: [],
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' })
   })
 })

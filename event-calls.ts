@@ -2,6 +2,7 @@ import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
 import { CalendarError } from './errors'
 import { assertOwner, createEvent, eventDto, membersById, updateEvent, viewerOf, visibleRow, type Actor } from './service'
+import { localOf } from './time'
 
 /**
  * A call on an event (plan/calendar.md K3, Contribute df14e05a: "call
@@ -172,4 +173,36 @@ export async function inviteToCall(
     await d.store.replaceAttendees(row.id, before)
     throw err
   }
+}
+
+/** A call set up in Calls (its New call dialog or calls.schedule) to place in its host's calendar. */
+export type CallEventInput = {
+  callId: string
+  title: string
+  startsAt: Date
+  endsAt: Date
+  timeZone: string
+  /** The colleagues invited to the call: guests of the event, so it is in their calendars too. */
+  memberIds: string[]
+}
+
+/**
+ * Wish 1f63200c: a call set up in Calls lands in the calendar — an event of
+ * whoever set it up, at the call's slot, carrying the call (its Join), with
+ * the invited colleagues as guests (it shows in their calendars). People
+ * outside the company are not added: Calls already emailed them the link.
+ */
+export async function placeCallEvent(d: CalendarDeps, userId: string, input: CallEventInput): Promise<EventDto> {
+  if (!(await callsOf(d).canJoin(userId, input.callId))) throw new CalendarError('not_found', 'call not found')
+  const start = localOf(input.startsAt, input.timeZone)
+  const end = localOf(input.endsAt, input.timeZone)
+  return createEvent(d, { kind: 'user', userId }, {
+    title: input.title,
+    allDay: false,
+    start: `${start.day}T${start.time}`,
+    end: `${end.day}T${end.time}`,
+    timeZone: input.timeZone,
+    attendees: input.memberIds.filter((m) => m !== userId).map((memberId) => ({ memberId })),
+    callId: input.callId,
+  })
 }

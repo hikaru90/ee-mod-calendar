@@ -18,6 +18,7 @@
   ],
   "ports": [
     "calendar.mail-scan",
-    "calendar.reminders"
+    "calendar.reminders",
+    "calendar.call-events"
   ]
 }
