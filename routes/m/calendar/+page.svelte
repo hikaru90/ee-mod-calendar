@@ -8,12 +8,15 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import PanelRightClose from '@lucide/svelte/icons/panel-right-close'
+  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open'
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import PageFrame from '$lib/components/page/page-frame.svelte'
   import PageHeader from '$lib/components/page/page-header.svelte'
   import { Button } from '$lib/components/ui/button'
   import { shownErrorOf } from '$lib/errors/agent-report'
   import type { PageProps as ModulePageProps } from '$lib/module-kit/types'
+  import { m } from '$lib/paraglide/messages.js'
   import { docTitle } from '$lib/shell/title'
   import { editDraft, newDraft, proposalDraft } from '../../../form'
   import { VISIBILITIES, VISIBILITY_COPY } from '../../../types'
@@ -29,6 +32,7 @@
   } from '../../../ui/layout'
   import ProposalCard from '../../../ui/proposal-card.svelte'
   import ReminderSetting from '../../../ui/reminder-setting.svelte'
+  import { parseSidePanelHidden, sidePanelKey, sidePanelValue } from '../../../ui/side-panel'
   import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
 
   /**
@@ -77,8 +81,16 @@
     if (p) show(proposalDraft(p, data.defaultVisibility as Visibility))
   }
 
+  /** Wish 81f565fd: the right-hand panel hidden for a calendar-only view (this browser, per person). */
+  let sidePanelHidden = $state(false)
+  function toggleSidePanel() {
+    sidePanelHidden = !sidePanelHidden
+    if (me) localStorage.setItem(sidePanelKey(me.id), sidePanelValue(sidePanelHidden))
+  }
+
   // Edit from the mail (a link with ?proposal=): the dialog opens once the page shows.
   onMount(() => {
+    if (me) sidePanelHidden = parseSidePanelHidden(localStorage.getItem(sidePanelKey(me.id)))
     if (data.editProposal) editProposal(data.editProposal)
   })
   const oncreate = (day: string, time: string | null) =>
@@ -149,10 +161,11 @@
       >
       <h2 class="ml-2 text-sm font-semibold" data-testid="calendar-heading">
         {data.heading}
-        {#if data.weekNumbers && data.view !== 'month'}
+        {#if data.view !== 'month'}
+          <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
           <span
             class="ml-1.5 rounded border border-border px-1.5 py-0.5 text-[13px] font-normal text-muted-foreground tabular-nums"
-            data-testid="calendar-week-number">Week {isoWeek(data.days[0])}</span
+            data-testid="calendar-week-number">{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</span
           >
         {/if}
       </h2>
@@ -167,6 +180,19 @@
       >
         <WeekNumbersToggle on={data.weekNumbers} />
       </form>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-pressed={sidePanelHidden}
+        aria-label={sidePanelHidden ? m.calendar_side_panel_show() : m.calendar_side_panel_hide()}
+        title={sidePanelHidden ? m.calendar_side_panel_show() : m.calendar_side_panel_hide()}
+        onclick={toggleSidePanel}
+        data-testid="calendar-side-panel-toggle"
+        >{#if sidePanelHidden}<PanelRightOpen class="size-4" aria-hidden="true" />{:else}<PanelRightClose
+            class="size-4"
+            aria-hidden="true"
+          />{/if}</Button
+      >
       <nav class="flex rounded-md border border-border p-0.5" aria-label="Calendar view">
         {#each VIEWS as v (v)}
           <a
@@ -203,7 +229,7 @@
     </section>
   {/if}
 
-  <div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+  <div class="mt-4 grid gap-6 {sidePanelHidden ? '' : 'lg:grid-cols-[minmax(0,1fr)_18rem]'}">
     <div class="min-w-0">
       {#key `${data.view}:${data.date}`}
         <CalendarViews
@@ -226,7 +252,7 @@
       </p>
     </div>
 
-    <aside class="grid content-start gap-6">
+    <aside class="grid content-start gap-6" hidden={sidePanelHidden} data-testid="calendar-side-panel">
       <AvailabilityPanel
         members={data.members}
         selected={data.availability.selected}
