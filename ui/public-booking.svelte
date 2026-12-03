@@ -4,6 +4,7 @@
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { ShownError } from '$lib/errors/agent-report'
+  import { m } from '$lib/paraglide/messages.js'
 
   /**
    * A member's public booking page (Contribute 70ec4809): pick a free slot, give name and email;
@@ -47,29 +48,33 @@
 
 <main class="mx-auto flex min-h-screen max-w-xl flex-col gap-6 px-4 py-10">
   {#if data.limited}
-    <p class="text-muted-foreground">Too many requests from here. Try again in a few minutes.</p>
+    <p class="text-muted-foreground">{m.calendar_public_limited()}</p>
   {:else if !data.view}
-    <h1 class="text-2xl font-semibold">This booking page does not exist</h1>
-    <p class="text-muted-foreground">The link may be mistyped, or the page was switched off.</p>
+    <h1 class="text-2xl font-semibold">{m.calendar_public_missing_title()}</h1>
+    <p class="text-muted-foreground">{m.calendar_public_missing_hint()}</p>
   {:else if booked}
-    <h1 class="text-2xl font-semibold">Booked</h1>
+    <h1 class="text-2xl font-semibold">{m.calendar_public_booked()}</h1>
     <p>
-      {data.view.title} with {data.view.hostName} on {dayLabel(booked.start, data.view.timeZone)}, {timeLabel(booked.start, data.view.timeZone)}–{timeLabel(
-        booked.end,
-        data.view.timeZone,
-      )} ({data.view.timeZone}).
+      {m.calendar_public_booked_summary({
+        title: data.view.title,
+        host: data.view.hostName,
+        day: dayLabel(booked.start, data.view.timeZone),
+        from: timeLabel(booked.start, data.view.timeZone),
+        to: timeLabel(booked.end, data.view.timeZone),
+        zone: data.view.timeZone,
+      })}
     </p>
-    <p class="text-muted-foreground">A confirmation with the video-call link goes to {booked.email}.</p>
+    <p class="text-muted-foreground">{m.calendar_public_confirmation({ email: booked.email })}</p>
   {:else}
     <header class="flex flex-col gap-1">
       <h1 class="text-2xl font-semibold">{data.view.title}</h1>
       <p class="text-muted-foreground">
-        With {data.view.hostName} · {data.view.durationMinutes} minutes · video call · times in {data.view.timeZone}
+        {m.calendar_public_meta({ host: data.view.hostName, minutes: data.view.durationMinutes, zone: data.view.timeZone })}
       </p>
     </header>
     {#if shown}<ErrorNotice {...shown} />{/if}
     {#if days.length === 0}
-      <p class="text-muted-foreground">No free times right now. Check back later.</p>
+      <p class="text-muted-foreground">{m.calendar_public_no_times()}</p>
     {:else}
       <form
         method="POST"
@@ -84,7 +89,7 @@
         }}
       >
         <fieldset class="flex flex-col gap-4">
-          <legend class="mb-2 font-medium">Pick a time</legend>
+          <legend class="mb-2 font-medium">{m.calendar_public_pick()}</legend>
           {#each days as day (day.label)}
             <div class="flex flex-col gap-2">
               <span class="text-sm font-medium">{day.label}</span>
@@ -100,14 +105,14 @@
           {/each}
         </fieldset>
         <label class="flex flex-col gap-1 text-sm">
-          Your name
+          {m.calendar_public_name()}
           <input class="rounded-md border px-3 py-2" name="name" autocomplete="name" required maxlength="200" />
         </label>
         <label class="flex flex-col gap-1 text-sm">
-          Your email
+          {m.calendar_public_email()}
           <input class="rounded-md border px-3 py-2" name="email" type="email" autocomplete="email" required maxlength="320" />
         </label>
-        <Button type="submit" disabled={busy}>{busy ? 'Booking…' : 'Book'}</Button>
+        <Button type="submit" disabled={busy}>{busy ? m.calendar_public_booking() : m.calendar_public_book()}</Button>
       </form>
     {/if}
   {/if}

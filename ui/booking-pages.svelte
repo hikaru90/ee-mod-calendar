@@ -4,7 +4,9 @@
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { ShownError } from '$lib/errors/agent-report'
-  import { WEEKDAYS, weekdayRows } from '../booking-form'
+  import { m } from '$lib/paraglide/messages.js'
+  import { weekdayRows } from '../booking-form'
+  import { WEEKDAY_NAMES, WEEKDAY_SHORT } from './layout'
 
   /**
    * The person's booking pages (Contribute 70ec4809): each page's windows per weekday, slot
@@ -39,7 +41,7 @@
   const when = (iso: string, tz: string) =>
     new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(iso))
   const summary = (p: BookingPageDto) =>
-    p.windows.map((w) => `${WEEKDAYS[w.weekday]!.slice(0, 3)} ${w.start}–${w.end}`).join(', ')
+    p.windows.map((w) => `${WEEKDAY_SHORT[w.weekday]!()} ${w.start}–${w.end}`).join(', ')
   const upcoming = (p: BookingPageDto) => bookings.filter((b) => b.pageId === p.id)
 
   const done = () =>
@@ -60,44 +62,44 @@
   >
     {#if p}<input type="hidden" name="id" value={p.id} />{/if}
     <label class="grid gap-1 text-sm">
-      Title
-      <input class={input} name="title" required maxlength="300" value={p?.title ?? 'Intro call'} />
+      {m.calendar_label_title()}
+      <input class={input} name="title" required maxlength="300" value={p?.title ?? m.calendar_booking_default_title()} />
     </label>
     <div class="flex flex-wrap gap-3">
       <label class="grid gap-1 text-sm">
-        Slot length (minutes)
+        {m.calendar_booking_slot_length()}
         <input class="{input} w-28" type="number" name="durationMinutes" min="10" max="240" required value={p?.durationMinutes ?? 30} />
       </label>
       <label class="grid gap-1 text-sm">
-        Days ahead
+        {m.calendar_booking_days_ahead()}
         <input class="{input} w-24" type="number" name="horizonDays" min="1" max="60" value={p?.horizonDays ?? 14} />
       </label>
       <label class="grid gap-1 text-sm">
-        Notice (minutes)
+        {m.calendar_booking_notice()}
         <input class="{input} w-28" type="number" name="noticeMinutes" min="0" max="10080" value={p?.noticeMinutes ?? 120} />
       </label>
       <label class="grid gap-1 text-sm">
-        Time zone
+        {m.calendar_label_time_zone()}
         <input class="{input} w-48" name="timeZone" required value={p?.timeZone ?? timeZone} />
       </label>
     </div>
     <fieldset class="grid gap-1.5">
-      <legend class="mb-1 text-sm font-medium">Bookable times</legend>
+      <legend class="mb-1 text-sm font-medium">{m.calendar_booking_bookable_times()}</legend>
       {#each weekdayRows(p ? p.windows : null) as row, i (i)}
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <label class="flex w-32 items-center gap-2">
             <input type="checkbox" name="w{i}on" checked={row.on} />
-            {WEEKDAYS[i]}
+            {WEEKDAY_NAMES[i]!()}
           </label>
-          <input class={input} type="time" name="w{i}start" value={row.start} aria-label="{WEEKDAYS[i]} from" />
+          <input class={input} type="time" name="w{i}start" value={row.start} aria-label={m.calendar_booking_from({ weekday: WEEKDAY_NAMES[i]!() })} />
           <span class="text-muted-foreground">–</span>
-          <input class={input} type="time" name="w{i}end" value={row.end} aria-label="{WEEKDAYS[i]} to" />
+          <input class={input} type="time" name="w{i}end" value={row.end} aria-label={m.calendar_booking_to({ weekday: WEEKDAY_NAMES[i]!() })} />
         </div>
       {/each}
     </fieldset>
     <div class="flex gap-2">
-      <Button type="submit" size="sm">{p ? 'Save' : 'Create page'}</Button>
-      <Button type="button" variant="ghost" size="sm" onclick={() => (open = null)}>Cancel</Button>
+      <Button type="submit" size="sm">{p ? m.calendar_save() : m.calendar_booking_create()}</Button>
+      <Button type="button" variant="ghost" size="sm" onclick={() => (open = null)}>{m.calendar_cancel()}</Button>
     </div>
   </form>
 {/snippet}
@@ -105,17 +107,17 @@
 <section class="grid gap-4" data-testid="booking-pages">
   <div class="flex items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground">
-      Share a link; guests pick a free time from your calendar and get a video-call invitation.
+      {m.calendar_booking_intro()}
     </p>
     {#if open !== 'new'}
-      <Button size="sm" onclick={() => (open = 'new')} data-testid="booking-new">New booking page</Button>
+      <Button size="sm" onclick={() => (open = 'new')} data-testid="booking-new">{m.calendar_booking_new()}</Button>
     {/if}
   </div>
   {#if error}<ErrorNotice {...error} class="text-xs" />{/if}
   {#if open === 'new'}{@render pageForm(null)}{/if}
 
   {#if pages.length === 0 && open !== 'new'}
-    <p class="text-sm text-muted-foreground">No booking pages yet.</p>
+    <p class="text-sm text-muted-foreground">{m.calendar_booking_empty()}</p>
   {/if}
 
   {#each pages as p (p.id)}
@@ -124,28 +126,28 @@
         <div class="grid gap-0.5">
           <h2 class="font-medium">
             {p.title}
-            {#if !p.active}<span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">Off</span>{/if}
+            {#if !p.active}<span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{m.calendar_booking_off()}</span>{/if}
           </h2>
-          <p class="text-xs text-muted-foreground">{p.durationMinutes} min · {summary(p)} · {p.timeZone}</p>
+          <p class="text-xs text-muted-foreground">{m.calendar_booking_duration({ minutes: p.durationMinutes })} · {summary(p)} · {p.timeZone}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onclick={() => copy(p)}>{copied === p.id ? 'Copied' : 'Copy link'}</Button>
-          <Button variant="outline" size="sm" onclick={() => (open = open === p.id ? null : p.id)}>Edit</Button>
+          <Button variant="outline" size="sm" onclick={() => copy(p)}>{copied === p.id ? m.calendar_booking_copied() : m.calendar_booking_copy_link()}</Button>
+          <Button variant="outline" size="sm" onclick={() => (open = open === p.id ? null : p.id)}>{m.calendar_edit()}</Button>
           <form method="POST" action="?/setBookingActive" use:enhance={done}>
             <input type="hidden" name="id" value={p.id} />
             <input type="hidden" name="active" value={p.active ? 'false' : 'true'} />
-            <Button type="submit" variant="ghost" size="sm">{p.active ? 'Switch off' : 'Switch on'}</Button>
+            <Button type="submit" variant="ghost" size="sm">{p.active ? m.calendar_booking_switch_off() : m.calendar_booking_switch_on()}</Button>
           </form>
         </div>
       </div>
       <code class="truncate text-xs text-muted-foreground" data-testid="booking-link">{link(p)}</code>
       {#if open === p.id}{@render pageForm(p)}{/if}
       <div class="grid gap-1">
-        <h3 class="text-xs font-medium text-muted-foreground">Upcoming bookings</h3>
+        <h3 class="text-xs font-medium text-muted-foreground">{m.calendar_booking_upcoming()}</h3>
         {#each upcoming(p) as b (b.id)}
           <p class="text-sm" data-testid="booking-row">{when(b.start, p.timeZone)} · {b.guestName} <span class="text-muted-foreground">({b.guestEmail})</span></p>
         {:else}
-          <p class="text-sm text-muted-foreground">None yet.</p>
+          <p class="text-sm text-muted-foreground">{m.calendar_booking_none_yet()}</p>
         {/each}
       </div>
     </article>

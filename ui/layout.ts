@@ -1,3 +1,4 @@
+import { m } from '$lib/paraglide/messages.js'
 import { addDays, dayStart, minutesOfDay, parseDay, weekdayOf } from '../time'
 
 /**
@@ -9,7 +10,12 @@ import { addDays, dayStart, minutesOfDay, parseDay, weekdayOf } from '../time'
 export const VIEWS = ['day', 'week', 'month'] as const
 export type View = (typeof VIEWS)[number]
 
-export const VIEW_LABELS: Record<View, string> = { day: 'Day', week: 'Week', month: 'Month' }
+/** In the person's UI language: functions, read at render time. */
+export const VIEW_LABELS: Record<View, () => string> = {
+  day: m.calendar_views_day,
+  week: m.calendar_views_week,
+  month: m.calendar_views_month,
+}
 
 /** The `?view=` value: week when there is none; anything else is refused. */
 export function parseView(value: string | null): View {
@@ -35,39 +41,73 @@ export function shiftDate(view: View, date: string, direction: -1 | 1): string {
   return d.add({ months: direction }).toString()
 }
 
-export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
-export const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const
+/** Monday first, in the person's UI language (functions: read at render time). */
+export const WEEKDAY_NAMES: ReadonlyArray<() => string> = [
+  m.calendar_weekday_monday,
+  m.calendar_weekday_tuesday,
+  m.calendar_weekday_wednesday,
+  m.calendar_weekday_thursday,
+  m.calendar_weekday_friday,
+  m.calendar_weekday_saturday,
+  m.calendar_weekday_sunday,
+]
+/** "Mon" … "Sun" (a week's day heads). */
+export const WEEKDAY_SHORT: ReadonlyArray<() => string> = [
+  m.calendar_weekday_short_monday,
+  m.calendar_weekday_short_tuesday,
+  m.calendar_weekday_short_wednesday,
+  m.calendar_weekday_short_thursday,
+  m.calendar_weekday_short_friday,
+  m.calendar_weekday_short_saturday,
+  m.calendar_weekday_short_sunday,
+]
+/** "Mo" … "Su" (a month's column heads, the repeat days). */
+export const WEEKDAY_MIN: ReadonlyArray<() => string> = [
+  m.calendar_weekday_min_monday,
+  m.calendar_weekday_min_tuesday,
+  m.calendar_weekday_min_wednesday,
+  m.calendar_weekday_min_thursday,
+  m.calendar_weekday_min_friday,
+  m.calendar_weekday_min_saturday,
+  m.calendar_weekday_min_sunday,
+]
+export const MONTH_NAMES: ReadonlyArray<() => string> = [
+  m.calendar_month_january,
+  m.calendar_month_february,
+  m.calendar_month_march,
+  m.calendar_month_april,
+  m.calendar_month_may,
+  m.calendar_month_june,
+  m.calendar_month_july,
+  m.calendar_month_august,
+  m.calendar_month_september,
+  m.calendar_month_october,
+  m.calendar_month_november,
+  m.calendar_month_december,
+]
 
 const parts = (day: string) => ({ y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)), d: Number(day.slice(8, 10)) })
-const dayMonth = (day: string) => `${parts(day).d} ${MONTH_NAMES[parts(day).m - 1]}`
+const dayMonth = (day: string) => m.calendar_day_month({ day: parts(day).d, month: MONTH_NAMES[parts(day).m - 1]() })
 
 /** "Wednesday, 18 November 2026" — the day's full name. */
 export function longDay(day: string): string {
-  return `${WEEKDAY_NAMES[weekdayOf(day)]}, ${dayMonth(day)} ${parts(day).y}`
+  return m.calendar_long_day({
+    weekday: WEEKDAY_NAMES[weekdayOf(day)](),
+    day: parts(day).d,
+    month: MONTH_NAMES[parts(day).m - 1](),
+    year: parts(day).y,
+  })
 }
 
 /** What the view shows, in words. */
 export function viewHeading(view: View, date: string): string {
   if (view === 'day') return longDay(date)
-  if (view === 'month') return `${MONTH_NAMES[parts(date).m - 1]} ${parts(date).y}`
+  if (view === 'month') return m.calendar_month_year({ month: MONTH_NAMES[parts(date).m - 1](), year: parts(date).y })
   const days = viewDays('week', date)
   const [a, b] = [parts(days[0]), parts(days[6])]
   if (a.y !== b.y) return `${dayMonth(days[0])} ${a.y} – ${dayMonth(days[6])} ${b.y}`
   if (a.m !== b.m) return `${dayMonth(days[0])} – ${dayMonth(days[6])} ${b.y}`
-  return `${a.d} – ${dayMonth(days[6])} ${b.y}`
+  return `${m.calendar_day_only({ day: a.d })} – ${dayMonth(days[6])} ${b.y}`
 }
 
 /**

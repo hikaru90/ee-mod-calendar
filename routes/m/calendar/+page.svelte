@@ -125,21 +125,30 @@
     form && 'action' in form && form.action === 'weekNumbers' ? shownErrorOf(form) : null,
   )
   const selectClass = 'border-input bg-background h-8 rounded-md border px-2 text-xs'
+  const previousLabel: Record<View, () => string> = {
+    day: m.calendar_page_previous_day,
+    week: m.calendar_page_previous_week,
+    month: m.calendar_page_previous_month,
+  }
+  const nextLabel: Record<View, () => string> = {
+    day: m.calendar_page_next_day,
+    week: m.calendar_page_next_week,
+    month: m.calendar_page_next_month,
+  }
 </script>
 
-<svelte:head><title>{docTitle('Calendar')}</title></svelte:head>
+<svelte:head><title>{docTitle(m.calendar_title())}</title></svelte:head>
 
 <PageFrame testid="calendar-area">
-  <PageHeader title="Calendar" part="calendar">
+  <PageHeader title={m.calendar_title()} part="calendar">
     {#snippet info()}
       <p>
-        Your appointments, and when colleagues are free. Colleagues see only what you choose per
-        event.
+        {m.calendar_page_info()}
       </p>
     {/snippet}
     {#snippet actions()}
-      <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages">Booking pages</Button>
-      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">New event</Button
+      <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages">{m.calendar_booking_pages()}</Button>
+      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">{m.calendar_new_event()}</Button
       >
     {/snippet}
   </PageHeader>
@@ -150,14 +159,14 @@
         href={href(data.view, shiftDate(data.view, data.date, -1))}
         variant="outline"
         size="sm"
-        aria-label="Previous {data.view}">‹</Button
+        aria-label={previousLabel[data.view]()}>‹</Button
       >
-      <Button href={href(data.view, data.today)} variant="outline" size="sm">Today</Button>
+      <Button href={href(data.view, data.today)} variant="outline" size="sm">{m.calendar_page_today()}</Button>
       <Button
         href={href(data.view, shiftDate(data.view, data.date, 1))}
         variant="outline"
         size="sm"
-        aria-label="Next {data.view}">›</Button
+        aria-label={nextLabel[data.view]()}>›</Button
       >
       <h2 class="ml-2 text-sm font-semibold" data-testid="calendar-heading">
         {data.heading}
@@ -193,7 +202,7 @@
             aria-hidden="true"
           />{/if}</Button
       >
-      <nav class="flex rounded-md border border-border p-0.5" aria-label="Calendar view">
+      <nav class="flex rounded-md border border-border p-0.5" aria-label={m.calendar_page_view_nav()}>
         {#each VIEWS as v (v)}
           <a
             href={href(v, data.date)}
@@ -201,7 +210,7 @@
             class="rounded px-3 py-1 text-xs {data.view === v
               ? 'bg-muted font-medium text-foreground'
               : 'text-muted-foreground hover:text-foreground'}"
-            data-testid="calendar-view-{v}">{VIEW_LABELS[v]}</a
+            data-testid="calendar-view-{v}">{VIEW_LABELS[v]()}</a
           >
         {/each}
       </nav>
@@ -215,12 +224,12 @@
       aria-labelledby="calendar-proposals-heading"
       data-testid="calendar-proposals"
     >
-      <h2 id="calendar-proposals-heading" class="text-sm font-semibold">From your mail</h2>
+      <h2 id="calendar-proposals-heading" class="text-sm font-semibold">{m.calendar_page_from_mail()}</h2>
       <div class="grid gap-2 md:grid-cols-2">
         {#each data.proposals as p (p.id)}
           <ProposalCard
             proposal={p}
-            heading="Appointment found in your mail"
+            heading={m.calendar_page_proposal_heading()}
             onedit={() => editProposal(p.id)}
             mailHref={mailHrefOf(p.mail)}
           />
@@ -248,7 +257,7 @@
         />
       {/key}
       <p class="mt-2 text-xs text-muted-foreground">
-        Times in {data.timeZone.replaceAll('_', ' ')}.
+        {m.calendar_page_times_in({ zone: data.timeZone.replaceAll('_', ' ') })}
       </p>
     </div>
 
@@ -272,7 +281,7 @@
         data-testid="calendar-preferences"
       >
         <label for="calendar-default-visibility" class="text-sm font-semibold"
-          >New events by default</label
+          >{m.calendar_page_default_visibility()}</label
         >
         <div class="flex flex-wrap items-center gap-2">
           <select
@@ -281,13 +290,13 @@
             class={selectClass}
             value={data.defaultVisibility}
           >
-            {#each VISIBILITIES as v (v)}<option value={v}>{VISIBILITY_COPY[v].label}</option
+            {#each VISIBILITIES as v (v)}<option value={v}>{VISIBILITY_COPY[v].label()}</option
               >{/each}
           </select>
-          <Button type="submit" variant="outline" size="sm">Save</Button>
+          <Button type="submit" variant="outline" size="sm">{m.calendar_save()}</Button>
         </div>
         <p class="text-xs text-muted-foreground">
-          {VISIBILITY_COPY[data.defaultVisibility as Visibility].colleagues}
+          {VISIBILITY_COPY[data.defaultVisibility as Visibility].colleagues()}
         </p>
         {#if prefsError}<ErrorNotice {...prefsError} class="text-xs" />{/if}
       </form>

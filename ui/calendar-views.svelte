@@ -4,9 +4,10 @@
   import { onMount } from 'svelte'
   import type { Swipe } from '$lib/gestures/swipe'
   import { swipe } from '$lib/gestures/swipe-action'
+  import { m } from '$lib/paraglide/messages.js'
   import { localOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
-  import { dayItems, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_NAMES, weekPages, weekStart, type View } from './layout'
+  import { dayItems, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'
 
   /**
    * The calendar itself, phone-first (375 px): a day as an hour grid, a week
@@ -136,9 +137,9 @@
     const start = shownWidths
     const x0 = e.clientX
     const areaPx = headWidth - GUTTER_PX
-    const move = (m: PointerEvent) => {
-      if (m.pointerId !== e.pointerId || !(areaPx > 0)) return
-      widths = setWidth(start, i, start[i] + ((m.clientX - x0) / areaPx) * 100, minWidth)
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId || !(areaPx > 0)) return
+      widths = setWidth(start, i, start[i] + ((ev.clientX - x0) / areaPx) * 100, minWidth)
     }
     const up = (u: PointerEvent) => {
       if (u.pointerId !== e.pointerId) return
@@ -160,8 +161,8 @@
   }
 
   const time = (iso: string) => localOf(iso, timeZone).time
-  const span = (o: OccurrenceDto) => (o.allDay ? 'All day' : `${time(o.start)} – ${time(o.end)}`)
-  const label = (o: OccurrenceDto) => `${o.title}${o.status === 'tentative' ? ' (tentative)' : ''}`
+  const span = (o: OccurrenceDto) => (o.allDay ? m.calendar_all_day() : `${time(o.start)} – ${time(o.end)}`)
+  const label = (o: OccurrenceDto) => (o.status === 'tentative' ? m.calendar_views_tentative({ title: o.title }) : o.title)
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
   const chip =
     'block w-full truncate rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -177,9 +178,9 @@
     {@const items = dayItems(occurrences, day, timeZone)}
     <section aria-label={longDay(day)} data-testid="calendar-day">
       {#if items.allDay.length > 0}
-        <ul class="mb-2 grid gap-1" aria-label="All day">
+        <ul class="mb-2 grid gap-1" aria-label={m.calendar_all_day()}>
           {#each items.allDay as o (o.key)}
-            <li><button type="button" class="{chip} {tone(o)}" onclick={() => onopen(o)}>{label(o)} · All day</button></li>
+            <li><button type="button" class="{chip} {tone(o)}" onclick={() => onopen(o)}>{label(o)} · {m.calendar_all_day()}</button></li>
           {/each}
         </ul>
       {/if}
@@ -190,7 +191,7 @@
               type="button"
               class="absolute inset-x-0 flex items-start border-t border-border/60 pl-1 text-xs text-muted-foreground hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
               style="top: {i * HOUR_PX}px; height: {HOUR_PX}px"
-              aria-label="New event at {h}"
+              aria-label={m.calendar_views_new_at({ time: h })}
               onclick={() => oncreate(day, h)}>{h}</button
             >
           {/each}
@@ -214,28 +215,28 @@
     <!-- The grid is the view (inline, not a utility): the hour gutter, then the days side by side. -->
     {@const columns = `display: grid; grid-template-columns: 3rem ${shownWidths.map((w) => `minmax(0, ${w}fr)`).join(' ')}`}
     {@const allDay = shown.map((day) => dayItems(occurrences, day, timeZone).allDay)}
-    <section aria-label="Week" data-testid="calendar-week" data-days={shown.length}>
+    <section aria-label={m.calendar_views_week()} data-testid="calendar-week" data-days={shown.length}>
       <div bind:this={scroller} class="relative max-h-[70dvh] overflow-y-auto rounded-md border border-border">
         <!-- The days' heads and their all-day events stay on top while the hours scroll. -->
         <div class="sticky top-0 z-10 border-b border-border bg-background">
           <div style={columns} bind:clientWidth={headWidth}>
             <div class="flex items-center justify-center">
               {#if visible < days.length}
-                <button type="button" class={pageButton} aria-label="Earlier days" disabled={offset === 0} onclick={() => page(-1)}>‹</button>
-                <button type="button" class={pageButton} aria-label="Later days" disabled={offset >= lastPage} onclick={() => page(1)}>›</button>
+                <button type="button" class={pageButton} aria-label={m.calendar_views_earlier_days()} disabled={offset === 0} onclick={() => page(-1)}>‹</button>
+                <button type="button" class={pageButton} aria-label={m.calendar_views_later_days()} disabled={offset >= lastPage} onclick={() => page(1)}>›</button>
               {/if}
             </div>
             {#each shown as day (day)}
               {@const i = days.indexOf(day)}
               <div class="relative flex min-w-0 items-center justify-between gap-1 border-l border-border/60 py-1 pr-0.5 pl-1.5" data-testid="calendar-week-head">
                 <a href={dayHref(day)} class="flex min-w-0 items-center gap-1 rounded text-xs hover:underline" aria-current={day === today ? 'date' : undefined} aria-label={longDay(day)}>
-                  <span class="truncate text-muted-foreground">{WEEKDAY_NAMES[i].slice(0, 3)}</span>
+                  <span class="truncate text-muted-foreground">{WEEKDAY_SHORT[i]()}</span>
                   <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-full font-medium {day === today ? 'bg-primary text-primary-foreground' : ''}"
                     >{Number(day.slice(8))}</span
                   >
-                  <span class="sr-only">{MONTH_NAMES[Number(day.slice(5, 7)) - 1]}</span>
+                  <span class="sr-only">{MONTH_NAMES[Number(day.slice(5, 7)) - 1]()}</span>
                 </a>
-                <button type="button" class="shrink-0 rounded px-1 text-xs text-muted-foreground hover:bg-muted" aria-label="New event on {longDay(day)}" onclick={() => oncreate(day, null)}>+</button>
+                <button type="button" class="shrink-0 rounded px-1 text-xs text-muted-foreground hover:bg-muted" aria-label={m.calendar_views_new_on({ day: longDay(day) })} onclick={() => oncreate(day, null)}>+</button>
                 {#if resizable && i < days.length - 1}
                   <!-- A focusable separator is a widget (the WAI-ARIA window splitter). -->
                   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -243,11 +244,11 @@
                     role="separator"
                     tabindex="0"
                     aria-orientation="vertical"
-                    aria-label="Resize {WEEKDAY_NAMES[i]}"
+                    aria-label={m.calendar_views_resize({ weekday: WEEKDAY_NAMES[i]() })}
                     aria-valuenow={Math.round(shownWidths[i])}
                     aria-valuemin={Math.round(minWidth)}
                     aria-valuemax={Math.round(100 - 6 * minWidth)}
-                    title="Drag to resize, double-click to reset"
+                    title={m.calendar_views_resize_hint()}
                     class="group absolute inset-y-0 -right-1.5 z-20 flex w-3 cursor-col-resize justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     style="touch-action: none"
                     onpointerdown={(e) => onEdgeDown(e, i)}
@@ -262,9 +263,9 @@
           </div>
           {#if allDay.some((list) => list.length > 0)}
             <div class="border-t border-border/60" style={columns}>
-              <div class="px-1 py-1 text-right text-[13px] leading-tight text-muted-foreground">All day</div>
+              <div class="px-1 py-1 text-right text-[13px] leading-tight text-muted-foreground">{m.calendar_all_day()}</div>
               {#each shown as day, d (day)}
-                <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label="All day on {longDay(day)}">
+                <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
                   {#each allDay[d] as o (o.key)}
                     <li><button type="button" class="{chip} {tone(o)}" data-testid="calendar-event" onclick={() => onopen(o)}>{label(o)}</button></li>
                   {/each}
@@ -290,7 +291,7 @@
                   tabindex="-1"
                   class="absolute inset-x-0 border-t border-border/60 hover:bg-muted/40 focus-visible:outline-none"
                   style="top: {i * HOUR_PX}px; height: {HOUR_PX}px"
-                  aria-label="New event on {longDay(day)} at {h}"
+                  aria-label={m.calendar_views_new_on_at({ day: longDay(day), time: h })}
                   onclick={() => oncreate(day, h)}
                 ></button>
               {/each}
@@ -313,7 +314,7 @@
       </div>
       {#if resizable && !isEqualWidths(widths)}
         <div class="mt-1 flex justify-end">
-          <button type="button" class="rounded px-1 text-[13px] text-muted-foreground hover:text-foreground hover:underline" onclick={resetWidths}>Reset column widths</button>
+          <button type="button" class="rounded px-1 text-[13px] text-muted-foreground hover:text-foreground hover:underline" onclick={resetWidths}>{m.calendar_views_reset_widths()}</button>
         </div>
       {/if}
     </section>
@@ -322,21 +323,21 @@
       class="grid gap-px overflow-hidden rounded-md border border-border bg-border"
       style="grid-template-columns: {weekNumbers ? '1.75rem ' : ''}repeat(7, minmax(0, 1fr))"
       role="grid"
-      aria-label="Month"
+      aria-label={m.calendar_views_month()}
       data-testid="calendar-month"
     >
       <div class="contents" role="row">
         {#if weekNumbers}
-          <div role="columnheader" class="bg-muted/60 py-1 text-center text-[13px] text-muted-foreground" aria-label="Week">W</div>
+          <div role="columnheader" class="bg-muted/60 py-1 text-center text-[13px] text-muted-foreground" aria-label={m.calendar_views_week()}>{m.calendar_views_week_short()}</div>
         {/if}
-        {#each WEEKDAY_NAMES as name (name)}
-          <div role="columnheader" class="bg-muted/60 py-1 text-center text-xs font-medium text-muted-foreground" aria-label={name}>{name.slice(0, 2)}</div>
+        {#each WEEKDAY_NAMES as name, i (i)}
+          <div role="columnheader" class="bg-muted/60 py-1 text-center text-xs font-medium text-muted-foreground" aria-label={name()}>{WEEKDAY_MIN[i]()}</div>
         {/each}
       </div>
       {#each Array.from({ length: days.length / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7)) as week (week[0])}
         <div class="contents" role="row">
           {#if weekNumbers}
-            <div role="rowheader" class="bg-muted/30 pt-1.5 text-center text-[13px] text-muted-foreground tabular-nums" aria-label="Week {isoWeek(week[0])}">{isoWeek(week[0])}</div>
+            <div role="rowheader" class="bg-muted/30 pt-1.5 text-center text-[13px] text-muted-foreground tabular-nums" aria-label={m.calendar_week_label({ week: isoWeek(week[0]) })}>{isoWeek(week[0])}</div>
           {/if}
           {#each week as day (day)}
             {@const items = dayItems(occurrences, day, timeZone)}
@@ -348,7 +349,7 @@
                   class="inline-flex size-6 items-center justify-center rounded-full text-xs hover:bg-muted {day === today ? 'bg-primary text-primary-foreground hover:bg-primary' : ''}"
                   aria-current={day === today ? 'date' : undefined}>{Number(day.slice(8))}</a
                 >
-                <button type="button" class="hidden rounded px-1 text-xs text-muted-foreground hover:bg-muted sm:inline" aria-label="New event on {longDay(day)}" onclick={() => oncreate(day, null)}>+</button>
+                <button type="button" class="hidden rounded px-1 text-xs text-muted-foreground hover:bg-muted sm:inline" aria-label={m.calendar_views_new_on({ day: longDay(day) })} onclick={() => oncreate(day, null)}>+</button>
               </div>
               <ul class="mt-0.5 grid gap-0.5">
                 {#each list.slice(0, MONTH_CHIPS) as o (o.key)}
@@ -356,7 +357,7 @@
                 {/each}
               </ul>
               {#if list.length > MONTH_CHIPS}
-                <a href={dayHref(day)} class="block px-1 text-xs text-muted-foreground hover:underline">+{list.length - MONTH_CHIPS} more</a>
+                <a href={dayHref(day)} class="block px-1 text-xs text-muted-foreground hover:underline">{m.calendar_views_more({ count: list.length - MONTH_CHIPS })}</a>
               {/if}
             </div>
           {/each}

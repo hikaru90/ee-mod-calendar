@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { m } from '$lib/paraglide/messages.js'
   /**
    * The calendar's "Week numbers" switch (Contribute 9ae58a4e). It sits in
    * the page's form: a click posts the opposite of what is shown
@@ -11,7 +12,7 @@
   type="submit"
   role="switch"
   aria-checked={on}
-  aria-label="Show week numbers"
+  aria-label={m.calendar_week_numbers_show()}
   name="weekNumbers"
   value={on ? 'off' : 'on'}
   class="inline-flex h-8 items-center gap-2 rounded-md border border-border px-2.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -29,5 +30,5 @@
         : 'left-0.5'}"
     ></span>
   </span>
-  <span>Week numbers</span>
+  <span>{m.calendar_week_numbers()}</span>
 </button>

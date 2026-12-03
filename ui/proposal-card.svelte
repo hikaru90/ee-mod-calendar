@@ -7,6 +7,7 @@
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import { shownErrorOf, type ShownError } from '$lib/errors/agent-report'
+  import { m } from '$lib/paraglide/messages.js'
   import { longDay } from './layout'
 
   /**
@@ -19,7 +20,7 @@
    */
   let {
     proposal,
-    heading = 'Appointment in this mail',
+    heading = m.calendar_proposal_heading(),
     onedit,
     editHref,
     mailHref,
@@ -62,7 +63,7 @@
       }
       if (result.type === 'error') {
         error = {
-          error: 'That didn’t work. Nothing was added or sent; try again in a moment.',
+          error: m.calendar_proposal_failed(),
           agent: null,
         }
         return
@@ -84,31 +85,31 @@
     </h3>
     <dl class="grid gap-1">
       <div>
-        <dt class="sr-only">Title</dt>
+        <dt class="sr-only">{m.calendar_label_title()}</dt>
         <dd class="font-medium">{proposal.title}</dd>
       </div>
       <div>
-        <dt class="sr-only">When</dt>
+        <dt class="sr-only">{m.calendar_label_when()}</dt>
         <dd>{when} <span class="text-muted-foreground">({proposal.timeZone})</span></dd>
       </div>
       {#if proposal.location}<div class="flex gap-1">
-          <dt class="text-muted-foreground">Where:</dt>
+          <dt class="text-muted-foreground">{m.calendar_proposal_where()}</dt>
           <dd class="min-w-0 break-words">{proposal.location}</dd>
         </div>{/if}
       {#if proposal.call}<div class="flex gap-1">
-          <dt class="text-muted-foreground">Call:</dt>
+          <dt class="text-muted-foreground">{m.calendar_proposal_call()}</dt>
           <dd class="min-w-0 break-all">{proposal.call}</dd>
         </div>{/if}
       <div class="flex gap-1">
-        <dt class="text-muted-foreground">With:</dt>
+        <dt class="text-muted-foreground">{m.calendar_proposal_with()}</dt>
         <dd class="min-w-0 break-words">{guests.join(', ')}</dd>
       </div>
       {#if mailHref}
         <div class="flex gap-1">
-          <dt class="text-muted-foreground">From the mail:</dt>
+          <dt class="text-muted-foreground">{m.calendar_proposal_from_mail()}</dt>
           <dd class="min-w-0 truncate">
             <a class="underline underline-offset-4" href={mailHref}
-              >{proposal.mail.subject || '(no subject)'}</a
+              >{proposal.mail.subject || m.calendar_proposal_no_subject()}</a
             >
           </dd>
         </div>
@@ -117,16 +118,14 @@
 
     {#if proposal.state === 'accepted'}
       <p class="text-[13px]" role="status" data-testid="calendar-proposal-accepted">
-        Added to your calendar. The invitation went to {guests.join(', ')}.
+        {m.calendar_proposal_accepted({ guests: guests.join(', ') })}
         {#if calendarHref}<a class="underline underline-offset-4" href={calendarHref}
-            >Open in Calendar</a
+            >{m.calendar_proposal_open()}</a
           >{/if}
       </p>
     {:else}
       <p class="text-[13px] text-muted-foreground">
-        Nothing is on your calendar yet. Accept adds it and sends an invitation to {guests.join(
-          ', ',
-        )} from your address.
+        {m.calendar_proposal_pending({ guests: guests.join(', ') })}
       </p>
       {#if error}<ErrorNotice
           {...error}
@@ -137,18 +136,18 @@
       <div class="flex flex-wrap items-center gap-2">
         <form method="POST" action="?/acceptProposal" use:enhance={decide}>
           <input type="hidden" name="proposalId" value={proposal.id} />
-          <Button type="submit" size="sm" disabled={busy}>Accept</Button>
+          <Button type="submit" size="sm" disabled={busy}>{m.calendar_accept()}</Button>
         </form>
         {#if onedit}
           <Button type="button" size="sm" variant="outline" disabled={busy} onclick={onedit}
-            >Edit</Button
+            >{m.calendar_edit()}</Button
           >
         {:else if editHref}
-          <Button href={editHref} size="sm" variant="outline">Edit</Button>
+          <Button href={editHref} size="sm" variant="outline">{m.calendar_edit()}</Button>
         {/if}
         <form method="POST" action="?/dismissProposal" use:enhance={decide}>
           <input type="hidden" name="proposalId" value={proposal.id} />
-          <Button type="submit" size="sm" variant="ghost" disabled={busy}>Dismiss</Button>
+          <Button type="submit" size="sm" variant="ghost" disabled={busy}>{m.calendar_dismiss()}</Button>
         </form>
       </div>
     {/if}

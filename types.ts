@@ -1,3 +1,5 @@
+import { m } from '$lib/paraglide/messages.js'
+
 /**
  * Calendar values and the shapes the pages and tools read (pure; shared by
  * server and browser). plan/calendar.md §2: per event, colleagues see the
@@ -52,10 +54,10 @@ export const callJoinPath = (callId: string): string => `/calls/${encodeURICompo
 export const LIMITED_TITLE = { busy: 'Busy', private: 'Out of office' } as const satisfies Record<Exclude<Visibility, 'company'>, string>
 
 /** The visibility choices as the dialog explains them. */
-export const VISIBILITY_COPY: Record<Visibility, { label: string; colleagues: string }> = {
-  company: { label: 'Visible to the company', colleagues: 'Colleagues see the title and time.' },
-  busy: { label: 'Busy', colleagues: 'Colleagues see “Busy” and the time.' },
-  private: { label: 'Private', colleagues: 'Colleagues see “Out of office” and the time.' },
+export const VISIBILITY_COPY: Record<Visibility, { label: () => string; colleagues: () => string }> = {
+  company: { label: m.calendar_visibility_company, colleagues: m.calendar_visibility_company_colleagues },
+  busy: { label: m.calendar_busy, colleagues: m.calendar_visibility_busy_colleagues },
+  private: { label: m.calendar_visibility_private, colleagues: m.calendar_visibility_private_colleagues },
 }
 
 export type AttendeeDto = {
