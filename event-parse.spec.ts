@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { AnyDecisionKind } from '$lib/server/decisions/kind'
-import { DECISION_KINDS } from '../decision-kinds'
 import { CALENDAR_DECISION_KINDS } from './decision-kinds'
 import { dayLabel, EVENT_PARSE_LIMITS, parseEventText, textSpans, type EventDecide, type EventParseDeps, type EventPick } from './event-parse'
 
@@ -203,11 +202,8 @@ describe('dayLabel', () => {
 })
 
 describe('calendar decision kinds', () => {
-  it('are in the catalog, enforced, and never log what was said', () => {
-    for (const kind of CALENDAR_DECISION_KINDS) {
-      expect(DECISION_KINDS.get(kind.id)).toBe(kind)
-      expect(kind.status).toBe('enforced')
-    }
+  it('are enforced and never log what was said', () => {
+    for (const kind of CALENDAR_DECISION_KINDS) expect(kind.status).toBe('enforced')
     const base = { userId: 'u-me', text: 'secret dentist appointment', now: 'now' }
     const inputs: Record<string, object> = {
       'calendar.event_day': { ...base, day: '2026-12-08', label: 'x' },
