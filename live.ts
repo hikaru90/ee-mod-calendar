@@ -23,12 +23,15 @@ export function calendarDeps(): Promise<CalendarDeps> {
     const { getUserRole } = await import('$lib/server/auth/user-role')
     const { dbMemberStore } = await import('$lib/server/members/db-store')
     const { liveCalendarCalls } = await import('./calls-live')
+    const { syncHook } = await import('./sync/live')
     return {
       store: dbCalendarStore(createScopedDrizzle(appSql)),
       members: async () => (await dbMemberStore.listMembers()).map((m) => ({ id: m.id, name: m.name, email: m.email })),
       roleOf: getUserRole,
       audit: kernelAudit,
       calls: liveCalendarCalls(),
+      // A member's changes go to their connected Google / Microsoft calendar (K5/K6).
+      sync: await syncHook(),
     }
   })().catch((err) => {
     depsPromise = null

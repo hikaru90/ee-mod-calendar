@@ -13,6 +13,10 @@ vi.mock('../../../live', () => ({
 vi.mock('../../../mail-live', () => ({
   proposalDeps: async () => live.proposals,
 }))
+vi.mock('../../../sync/live', async () => {
+  const { memorySyncStore } = await import('../../../sync/store')
+  return { syncDeps: async () => ({ store: memorySyncStore(), env: {} }) }
+})
 
 import {
   memoryProposalStore,

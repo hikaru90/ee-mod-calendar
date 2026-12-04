@@ -18,6 +18,10 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.remove_call',
 ] as const
 
+/** Google / Microsoft sync (K5/K6, sync/tools.ts): connecting and disconnecting wait on approval for the agent. */
+export const CALENDAR_SYNC_GATED_TOOLS = ['calendar.connect_start', 'calendar.disconnect'] as const
+export const CALENDAR_SYNC_TOOLS = ['calendar.connections_list', 'calendar.connect_start', 'calendar.sync_now', 'calendar.disconnect'] as const
+
 export const CALENDAR_TOOL_NAMES = [
   'calendar.list',
   'calendar.free_busy',
@@ -26,6 +30,7 @@ export const CALENDAR_TOOL_NAMES = [
   'calendar.booking_pages',
   'calendar.bookings',
   ...CALENDAR_WRITE_TOOLS,
+  ...CALENDAR_SYNC_TOOLS,
 ] as const
 
 /**
@@ -44,7 +49,7 @@ export const calendarManifest: ModuleManifest = {
   description:
     'Your appointments by day, week and month, and when colleagues are free — busy, out of office or in a company meeting.',
   tools: [...CALENDAR_TOOL_NAMES],
-  approvalGated: [...CALENDAR_WRITE_TOOLS],
+  approvalGated: [...CALENDAR_WRITE_TOOLS, ...CALENDAR_SYNC_GATED_TOOLS],
   system: true,
   permissions: { roles: ['admin', 'agent'] },
 }

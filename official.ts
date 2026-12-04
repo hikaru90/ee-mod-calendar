@@ -5,14 +5,16 @@
 // (src/lib/server/db/calendar.schema.ts); its approval gate and system seeding are on the manifest.
 // Ports it gives the core: `calendar.mail-scan` (the inbox ingest's hook) and `calendar.reminders` (the
 // job-queue tick's reminder pass), and `calendar.call-events` (Calls places a call set up in it, wish 1f63200c). It uses Calls' `calls.scheduler` and Email's `email.personal-mail`.
-// start() provides the mail-reading job's handler to the core's job queue; stop() takes it back.
+// start() provides the mail-reading job's handler to the core's job queue and the calendar-sync module tick; stop() takes them back.
 import type { CalendarCallEvents, CalendarMailScan, CalendarReminders } from '$lib/ports/calendar'
 import { CALENDAR_MAIL_PROPOSAL_JOB } from '$lib/server/job-queue/constants'
 import { provideModuleJobHandler } from '$lib/server/job-queue/module-jobs'
+import { provideModuleTick } from '$lib/server/job-queue/module-ticks'
 import { calendarManifest } from './manifest'
 import { createCalendarTools } from './tools'
 
 let unprovide: (() => void) | null = null
+let unprovideTick: (() => void) | null = null
 
 function ports(): Record<string, unknown> {
   const mailScan: CalendarMailScan = {
@@ -32,6 +34,8 @@ export default {
   tools: () => createCalendarTools(),
   ports,
   start: () => {
+    // Google / Microsoft calendar sync (K5/K6): a bounded pass in the background, polled every few minutes.
+    unprovideTick = provideModuleTick(calendarManifest.id, async () => (await import('./sync/live')).calendarSyncTick())
     unprovide = provideModuleJobHandler(CALENDAR_MAIL_PROPOSAL_JOB, async (job) => {
       if (typeof job.userId !== 'string')
         throw new Error(`${CALENDAR_MAIL_PROPOSAL_JOB} job without its person (userId)`)
@@ -44,5 +48,7 @@ export default {
   stop: () => {
     unprovide?.()
     unprovide = null
+    unprovideTick?.()
+    unprovideTick = null
   },
 }

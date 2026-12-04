@@ -1,7 +1,7 @@
 /** Calendar failures with their HTTP meaning (http.ts maps them). */
 export class CalendarError extends Error {
   constructor(
-    readonly code: 'invalid' | 'not_found' | 'forbidden' | 'upstream',
+    readonly code: 'invalid' | 'not_found' | 'forbidden' | 'upstream' | 'not_configured',
     message: string,
     options?: { cause?: unknown },
   ) {
@@ -16,4 +16,6 @@ export const ERROR_STATUS: Record<CalendarError['code'], number> = {
   not_found: 404,
   /** The mail service refused the invitation (K4): nothing was added. */
   upstream: 502,
+  /** Calendar sync's OAuth app settings are missing (K5/K6): the message names them. */
+  not_configured: 503,
 }

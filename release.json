@@ -1,6 +1,6 @@
 {
   "id": "calendar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "coreApi": "^1.0.0",
   "mounts": [
     {
@@ -9,6 +9,10 @@
     },
     {
       "prefix": "/api/timeline/calendar-overlay",
+      "kind": "api"
+    },
+    {
+      "prefix": "/api/calendar/oauth",
       "kind": "api"
     },
     {

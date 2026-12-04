@@ -3,13 +3,13 @@
   import type { EventDraft } from '../../../form'
   import type { OccurrenceDto, Visibility } from '../../../types'
   import type { actions, load } from './+page.server'
+  import PanelRightClose from '@lucide/svelte/icons/panel-right-close'
+  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open'
   import { onMount } from 'svelte'
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import PanelRightClose from '@lucide/svelte/icons/panel-right-close'
-  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open'
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import PageFrame from '$lib/components/page/page-frame.svelte'
   import PageHeader from '$lib/components/page/page-header.svelte'
@@ -33,6 +33,7 @@
   import ProposalCard from '../../../ui/proposal-card.svelte'
   import ReminderSetting from '../../../ui/reminder-setting.svelte'
   import { parseSidePanelHidden, sidePanelKey, sidePanelValue } from '../../../ui/side-panel'
+  import SyncSettings from '../../../ui/sync-settings.svelte'
   import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
 
   /**
@@ -120,6 +121,9 @@
   )
   const reminderError = $derived(
     form && 'action' in form && form.action === 'reminder' ? shownErrorOf(form) : null,
+  )
+  const syncError = $derived(
+    form && 'action' in form && form.action === 'sync' ? shownErrorOf(form) : null,
   )
   const weekNumbersError = $derived(
     form && 'action' in form && form.action === 'weekNumbers' ? shownErrorOf(form) : null,
@@ -302,6 +306,13 @@
       </form>
 
       <ReminderSetting minutes={data.reminderMinutes} error={reminderError} />
+
+      <SyncSettings
+        connections={data.sync.connections}
+        providers={data.sync.providers}
+        connected={data.sync.connected}
+        error={syncError}
+      />
     </aside>
   </div>
 </PageFrame>

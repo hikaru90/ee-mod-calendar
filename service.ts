@@ -56,8 +56,18 @@ export type CalendarDeps = {
   audit: CalendarAudit
   /** Calls, for a call on an event (K3; wired outside modules/, since modules never import each other). */
   calls?: CalendarCallsPort
+  /**
+   * Calendar sync (K5/K6): told after an event of a member is made or changed, and before one is
+   * deleted, so the change goes to their connected Google / Microsoft calendar (sync/engine.ts).
+   */
+  sync?: CalendarSyncHook
   now?: () => Date
   newId?: () => string
+}
+
+export type CalendarSyncHook = {
+  changed(row: EventRow): Promise<void>
+  deleted(row: EventRow): Promise<void>
 }
 
 /**
@@ -544,6 +554,7 @@ export async function createEvent(d: CalendarDeps, actor: Actor, input: EventInp
   }
   const attendees = guestRows(d, row.id, guests, at)
   await d.store.insertEvent(row, attendees)
+  await d.sync?.changed(row)
   await d.audit({
     type: 'calendar.event_created',
     principalId: v.principalId,
@@ -645,6 +656,7 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
     for (const o of await d.store.overrides(row.id)) await d.store.deleteEvent(o.id)
   }
   await d.store.updateEvent(row.id, patch)
+  if (d.sync) await d.sync.changed((await d.store.getEvent(row.id))!)
   let attendees = current
   let invited: number | null = null
   if (guests !== undefined) {
@@ -691,6 +703,7 @@ export async function deleteEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
     await d.store.deleteEvent(row.id)
     if (series) await d.store.updateEvent(series.id, { exdates: [...series.exdates, row.originalStart!], updatedAt: at })
   } else {
+    await d.sync?.deleted(row)
     await d.store.deleteEvent(row.id)
   }
   await d.audit({ type: 'calendar.event_deleted', principalId: v.principalId, payload: { id: row.id } })

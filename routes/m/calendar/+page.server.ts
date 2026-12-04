@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from '$lib/module-kit/types'
 import { CalendarError } from '../../../errors'
 import {
@@ -48,6 +49,11 @@ import {
  * remove, or with a new event; Join is a link to the call).
  */
 
+async function liveSyncDeps() {
+  const { syncDeps } = await import('../../../sync/live')
+  return syncDeps()
+}
+
 async function liveProposalDeps() {
   const { proposalDeps } = await import('../../../mail-live')
   return proposalDeps()
@@ -81,7 +87,10 @@ export const load = (async ({ locals, url }) => {
     const availabilityDays = view === 'month' ? viewDays('week', date) : range.days
     const availabilityRange = viewRange(view === 'month' ? 'week' : view, date, timeZone)
     const selected = [...new Set(url.searchParams.getAll('with'))]
-    const [proposals, occurrences, members, visibility, weekNumbers, reminder, people] = await Promise.all([
+    const sync = await liveSyncDeps()
+    const { listConnections, providerStatus } = await import('../../../sync/connections')
+    const [connections, proposals, occurrences, members, visibility, weekNumbers, reminder, people] = await Promise.all([
+      listConnections(sync, actor.userId),
       openProposals(await liveProposalDeps(), actor),
       listCalendar(d, actor, { from: range.from.toISOString(), to: range.to.toISOString() }),
       d.members(),
@@ -110,6 +119,8 @@ export const load = (async ({ locals, url }) => {
       defaultVisibility: visibility,
       weekNumbers,
       reminderMinutes: reminder,
+      // Google / Microsoft sync (K5/K6): calendar.connections_list.
+      sync: { connections, providers: providerStatus(sync.env), connected: url.searchParams.get('connected') },
       timeZones: zoneList(),
       availability: { selected, days: availabilityDays, people },
       proposals,
@@ -213,6 +224,39 @@ export const actions = {
     return calendarAction('reminder', 'Saving the calendar reminder setting', async () => {
       await setReminderMinutes(await liveCalendarDeps(), actor, text(form, 'reminderMinutes'))
       return { action: 'reminder' as const, ok: true }
+    })
+  },
+  /** Connect Google / Microsoft (calendar.connect_start): off to the provider's sign-in. */
+  connectCalendar: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    const out = await calendarAction('sync', 'Connecting a calendar', async () => {
+      const { connectStart } = await import('../../../sync/connections')
+      return connectStart(await liveSyncDeps(), actor.userId, text(form, 'provider'))
+    })
+    if ('authorizationUrl' in out) redirect(303, out.authorizationUrl)
+    return out
+  },
+  /** Sync now (calendar.sync_now). */
+  syncCalendar: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('sync', 'Syncing a connected calendar', async () => {
+      const { syncNow } = await import('../../../sync/connections')
+      const results = await syncNow(await liveSyncDeps(), actor.userId, text(form, 'provider'))
+      const failed = results.find((r) => !r.ok)
+      if (failed && !failed.ok) throw new CalendarError('upstream', failed.error)
+      return { action: 'sync' as const, ok: true }
+    })
+  },
+  /** Disconnect (calendar.disconnect): sync stops, the events stay. */
+  disconnectCalendar: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('sync', 'Disconnecting a calendar', async () => {
+      const { disconnect } = await import('../../../sync/connections')
+      await disconnect(await liveSyncDeps(), actor.userId, text(form, 'provider'))
+      return { action: 'sync' as const, ok: true }
     })
   },
   /** The dialog's "Add a video call": booked for the event's time with its guests (K3). */

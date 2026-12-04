@@ -26,6 +26,11 @@ export type EventRow = {
   createdBy: string
   createdAt: Date
   updatedAt: Date
+  /** Sync (K5/K6, sync/): the connection it is mirrored to, its id and etag there. */
+  syncConnectionId?: string | null
+  syncExternalId?: string | null
+  syncEtag?: string | null
+  syncRemoteUpdatedAt?: Date | null
 }
 
 /** A guest: a member (memberId) or someone outside the company (email, lower case). Guests of a series are the guests of all its instances. */

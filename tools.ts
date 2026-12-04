@@ -1,3 +1,4 @@
+import type { ConnectionsDeps } from './sync/connections'
 import { z } from 'zod'
 import { actsAsMember } from '$lib/kernel/principals'
 import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
@@ -19,6 +20,7 @@ import {
   type CalendarDeps,
   type EventInput,
 } from './service'
+import { createCalendarSyncTools } from './sync/tools'
 import { CALENDAR_LIMITS, REMINDER_CHOICES, VISIBILITIES } from './types'
 
 /**
@@ -46,6 +48,8 @@ export type CalendarToolDeps = {
   proposalDeps?: () => Promise<ProposalDeps>
   /** Booking pages (calendar + the booking tables). */
   bookingDeps?: () => Promise<BookingDeps>
+  /** Google / Microsoft sync (K5/K6). */
+  syncDeps?: () => Promise<ConnectionsDeps>
   now?: () => Date
 }
 
@@ -273,6 +277,11 @@ async function liveBookingDeps(): Promise<BookingDeps> {
   return bookingDeps()
 }
 
+async function liveSyncDeps(): Promise<ConnectionsDeps> {
+  const { syncDeps } = await import('./sync/live')
+  return syncDeps()
+}
+
 async function liveAgentPerson(ctx: ToolContext): Promise<string | null> {
   const { getUserRole } = await import('$lib/server/auth/user-role')
   return (await getUserRole(ctx.principal.id)) ? ctx.principal.id : null
@@ -284,6 +293,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
   const proposalDeps = opts.proposalDeps ?? liveProposalDeps
   const bookingDeps = opts.bookingDeps ?? liveBookingDeps
   const clock = opts.now ?? (() => new Date())
+  const syncDeps = opts.syncDeps ?? liveSyncDeps
 
   async function actorOf(ctx: ToolContext): Promise<Actor> {
     // A person — themselves, or the brain acting as them (CB3: the principal IS the person).
@@ -615,5 +625,6 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
         event: await removeCall(await deps(), await actorOf(ctx), eventIdInput.parse(input).id),
       }),
     },
+    ...createCalendarSyncTools({ deps: syncDeps, actorOf }),
   ]
 }
