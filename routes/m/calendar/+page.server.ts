@@ -146,6 +146,30 @@ const text = (form: FormData, key: string): string => {
 }
 
 export const actions = {
+  /**
+   * "Describe the event" in the dialog (wish baf740d2): calendar.event_parse as the person — the
+   * same registry tool the agent and `ee` use; it saves nothing, the dialog fills in from it.
+   */
+  parse: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('parse', 'Filling in an event from a description', async () => {
+      const [{ randomUUID }, { appKernel }, { getUserRole, kernelRolesFor }] = await Promise.all([
+        import('node:crypto'),
+        import('$lib/server/boot'),
+        import('$lib/server/auth/user-role'),
+      ])
+      const role = await getUserRole(actor.userId)
+      if (!role) throw new CalendarError('forbidden', 'Only a member of this company describes events in its calendar.')
+      const kernel = await appKernel()
+      const out = (await kernel.registry.execute(
+        'calendar.event_parse',
+        { text: text(form, 'text'), time_zone: text(form, 'timeZone') },
+        { principal: { id: actor.userId, kind: 'human', roles: kernelRolesFor(role) }, requestId: randomUUID() },
+      )) as { event: import('../../../event-parse').ParsedEvent }
+      return { action: 'parse' as const, ok: true, parsed: out.event }
+    })
+  },
   /** The dialog's Save: a new event, a whole event or series, or one instance of a series. */
   save: async ({ locals, request }) => {
     const actor = personActor(locals.user)

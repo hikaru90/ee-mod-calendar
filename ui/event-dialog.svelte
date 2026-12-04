@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { EventDraft, RepeatForm } from '../form'
+  import type { ParsedEvent } from '../event-parse'
+  import { applyParsed } from '../form'
   import type { MemberOption, Visibility } from '../types'
   import { untrack } from 'svelte'
-  import { enhance } from '$app/forms'
+  import { deserialize, enhance } from '$app/forms'
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import * as Dialog from '$lib/components/ui/dialog'
@@ -74,6 +76,57 @@
   let guests = $state<string[]>([...start.guests])
   let external = $state([...start.externalGuests])
   let confirmDelete = $state(false)
+  let withCall = $state(false)
+
+  /** "Describe the event" (wish baf740d2): what the person said or typed, Jev's fill-in, its failure. */
+  let description = $state('')
+  let describing = $state(false)
+  let describeError = $state<{ error: string; agent: AgentReport | null } | null>(null)
+
+  function fill(parsed: ParsedEvent) {
+    const next = applyParsed({ ...f, repeatChoice, repeat, guests, external, withCall }, parsed)
+    f.title = next.title
+    f.allDay = next.allDay
+    f.startDay = next.startDay
+    f.startTime = next.startTime
+    f.endDay = next.endDay
+    f.endTime = next.endTime
+    f.location = next.location
+    f.visibility = next.visibility
+    repeatChoice = next.repeatChoice
+    repeat = next.repeat
+    guests = next.guests
+    external = next.external
+    withCall = next.withCall
+  }
+
+  /** calendar.event_parse through the page's ?/parse action; the form fills in, nothing is saved. */
+  async function describe(event: SubmitEvent) {
+    event.preventDefault()
+    const form = event.currentTarget as HTMLFormElement
+    describing = true
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        body: new FormData(form),
+        headers: { accept: 'application/json', 'x-sveltekit-action': 'true' },
+      })
+      const result = deserialize(await response.text()) as { type: string; data?: Record<string, unknown> }
+      if (result.type === 'success' && result.data?.parsed) {
+        describeError = null
+        fill(result.data.parsed as ParsedEvent)
+      } else {
+        describeError = {
+          error: typeof result.data?.error === 'string' ? result.data.error : m.calendar_describe_failed(),
+          agent: (result.data?.agent as AgentReport | undefined) ?? null,
+        }
+      }
+    } catch (err) {
+      describeError = { error: err instanceof Error ? err.message : String(err), agent: null }
+    } finally {
+      describing = false
+    }
+  }
 
   const isNew = start.id === null
   const fromMail = start.proposalId !== null
@@ -174,6 +227,38 @@
       </dl>
       {#if error}<ErrorNotice {error} {agent} attempted="Changing an event in the calendar" />{/if}
     {:else}
+      {#if isNew && !fromMail}
+        <form
+          method="POST"
+          action="?/parse"
+          class="grid gap-1.5"
+          data-testid="event-describe"
+          onsubmit={describe}
+        >
+          <Label for="event-describe">{m.calendar_describe_label()}</Label>
+          <input type="hidden" name="timeZone" value={f.timeZone} />
+          <div class="flex items-center gap-2">
+            <Input
+              id="event-describe"
+              name="text"
+              maxlength={300}
+              placeholder={m.calendar_describe_placeholder()}
+              containerClass="flex-1"
+              bind:value={description}
+            />
+            <Button type="submit" variant="outline" size="sm" disabled={describing || description.trim() === ''}
+              >{describing ? m.calendar_describe_filling() : m.calendar_describe_fill()}</Button
+            >
+          </div>
+          <p class="text-xs text-muted-foreground">{m.calendar_describe_hint()}</p>
+          {#if describeError}<ErrorNotice
+              error={describeError.error}
+              agent={describeError.agent}
+              attempted="Filling in an event from a description"
+              testid="event-describe-error"
+            />{/if}
+        </form>
+      {/if}
       <form
         method="POST"
         action="?/save"
@@ -447,7 +532,7 @@
 
         {#if isNew && !fromMail && !f.allDay && repeatChoice === 'none'}
           <label class="flex items-start gap-2 text-sm" data-testid="event-with-call">
-            <input type="checkbox" name="withCall" class="mt-1" />
+            <input type="checkbox" name="withCall" class="mt-1" bind:checked={withCall} />
             <span
               ><span class="font-medium">{m.calendar_call_with()}</span> —
               <span class="text-muted-foreground">{m.calendar_call_add_hint()}</span></span

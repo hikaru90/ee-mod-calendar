@@ -29,6 +29,7 @@ export const CALENDAR_TOOL_NAMES = [
   'calendar.settings_get',
   'calendar.booking_pages',
   'calendar.bookings',
+  'calendar.event_parse',
   ...CALENDAR_WRITE_TOOLS,
   ...CALENDAR_SYNC_TOOLS,
 ] as const

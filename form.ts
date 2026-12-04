@@ -1,3 +1,4 @@
+import type { ParsedEvent } from './event-parse'
 import type { EventInput } from './service'
 import type { OccurrenceDto, ProposalDto, Visibility } from './types'
 import { CalendarError } from './errors'
@@ -241,4 +242,59 @@ export function eventFormInput(form: FormData): {
 /** Today in a zone (`YYYY-MM-DD`). */
 export function todayIn(timeZone: string, at: Date = new Date()): string {
   return localOf(at, timeZone).day
+}
+
+/** The new-event dialog's editable fields (what "Describe the event" fills in). */
+export type DialogFields = {
+  title: string
+  allDay: boolean
+  startDay: string
+  startTime: string
+  endDay: string
+  endTime: string
+  location: string
+  visibility: Visibility
+  /** The repeat select: none, a Freq, or custom. */
+  repeatChoice: string
+  repeat: RepeatForm
+  guests: string[]
+  external: Array<{ email: string; name: string | null }>
+  withCall: boolean
+}
+
+/**
+ * calendar.event_parse's answer over the dialog's fields (wish baf740d2): what was said replaces
+ * what the dialog had, what was not said (null, no repeat, no visibility) keeps it; guests are
+ * added to the ones already picked. The person reviews and edits it all before Save.
+ */
+export function applyParsed(cur: DialogFields, p: ParsedEvent): DialogFields {
+  const next: DialogFields = { ...cur, repeat: { ...cur.repeat, days: [...cur.repeat.days] }, guests: [...cur.guests], external: [...cur.external] }
+  if (p.title !== null) next.title = p.title
+  if (p.location !== null) next.location = p.location
+  if (p.visibility !== null) next.visibility = p.visibility
+  if (p.withCall) next.withCall = true
+  const length = next.startDay === next.endDay ? 0 : null
+  if (p.day !== null) {
+    next.startDay = p.day
+    if (length === 0) next.endDay = p.day
+  }
+  if (p.allDay) {
+    next.allDay = true
+    next.endDay = p.endDay ?? next.startDay
+  } else if (p.startTime !== null && p.endTime !== null && p.endDay !== null) {
+    next.allDay = false
+    next.startTime = p.startTime
+    next.endTime = p.endTime
+    next.endDay = p.endDay
+  }
+  if (next.endDay < next.startDay) next.endDay = next.startDay
+  if (p.repeat.freq !== 'none') {
+    next.repeatChoice = p.repeat.freq
+    next.repeat = { ...next.repeat, freq: p.repeat.freq, interval: p.repeat.interval, days: [...p.repeat.days], custom: null }
+  }
+  for (const g of p.guests) if (!next.guests.includes(g)) next.guests.push(g)
+  for (const g of p.externalGuests) {
+    if (!next.external.some((x) => x.email.toLowerCase() === g.email.toLowerCase())) next.external.push({ email: g.email, name: g.name })
+  }
+  return next
 }

@@ -1,6 +1,7 @@
 import type { OccurrenceDto, ProposalDto } from './types'
 import { describe, expect, it } from 'vitest'
-import { editDraft, eventFormInput, newDraft, proposalDraft, repeatFromRrule, repeatToRrule, type RepeatForm } from './form'
+import type { ParsedEvent } from './event-parse'
+import { applyParsed, editDraft, eventFormInput, newDraft, NO_REPEAT, proposalDraft, repeatFromRrule, repeatToRrule, type DialogFields, type RepeatForm } from './form'
 
 const fd = (entries: Array<[string, string]>) => {
   const f = new FormData()
@@ -224,5 +225,81 @@ describe('a video call on the event (K3)', () => {
 
   it('a draft carries the event’s call and where to join it; a new one has none', () => {
     expect(newDraft({ day: '2026-11-16', time: null, timeZone: 'Europe/Berlin', visibility: 'busy' })).toMatchObject({ callId: null, joinUrl: null })
+  })
+})
+
+describe('applyParsed (describe the event, wish baf740d2)', () => {
+  const cur: DialogFields = {
+    title: '',
+    allDay: false,
+    startDay: '2026-12-04',
+    startTime: '09:00',
+    endDay: '2026-12-04',
+    endTime: '10:00',
+    location: '',
+    visibility: 'busy',
+    repeatChoice: 'none',
+    repeat: { ...NO_REPEAT },
+    guests: ['u-bo'],
+    external: [],
+    withCall: false,
+  }
+  const nothing: ParsedEvent = {
+    title: null,
+    location: null,
+    day: null,
+    allDay: false,
+    startTime: null,
+    endDay: null,
+    endTime: null,
+    repeat: { freq: 'none', interval: 1, days: [] },
+    visibility: null,
+    withCall: false,
+    guests: [],
+    externalGuests: [],
+  }
+
+  it('fills what was said and keeps the rest; guests are added', () => {
+    expect(
+      applyParsed(cur, {
+        ...nothing,
+        title: 'Lunch with Ana',
+        day: '2026-12-08',
+        startTime: '14:00',
+        endDay: '2026-12-08',
+        endTime: '15:00',
+        repeat: { freq: 'WEEKLY', interval: 2, days: ['TU'] },
+        guests: ['u-ana', 'u-bo'],
+        externalGuests: [{ email: 'carla@acme.test', name: 'Carla' }],
+        withCall: true,
+      }),
+    ).toEqual({
+      ...cur,
+      title: 'Lunch with Ana',
+      startDay: '2026-12-08',
+      startTime: '14:00',
+      endDay: '2026-12-08',
+      endTime: '15:00',
+      repeatChoice: 'WEEKLY',
+      repeat: { ...NO_REPEAT, freq: 'WEEKLY', interval: 2, days: ['TU'] },
+      guests: ['u-bo', 'u-ana'],
+      external: [{ email: 'carla@acme.test', name: 'Carla' }],
+      withCall: true,
+    })
+  })
+
+  it('nothing said changes nothing', () => {
+    expect(applyParsed(cur, nothing)).toEqual(cur)
+  })
+
+  it('a day without a time moves the day and keeps the times; all day sets the span', () => {
+    expect(applyParsed(cur, { ...nothing, day: '2026-12-10' })).toMatchObject({ startDay: '2026-12-10', endDay: '2026-12-10', startTime: '09:00', endTime: '10:00' })
+    expect(applyParsed(cur, { ...nothing, day: '2026-12-24', allDay: true, endDay: '2026-12-24', visibility: 'private', location: 'Hamburg' })).toMatchObject({
+      allDay: true,
+      startDay: '2026-12-24',
+      endDay: '2026-12-24',
+      visibility: 'private',
+      location: 'Hamburg',
+    })
   })
 })

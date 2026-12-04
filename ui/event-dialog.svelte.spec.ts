@@ -1,9 +1,23 @@
 import type { EventDraft } from '../form'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { page } from 'vitest/browser'
+import { stringify } from 'devalue'
 import { eventFormInput, newDraft, NO_REPEAT, proposalDraft } from '../form'
 import EventDialog from './event-dialog.svelte'
+
+// An action result as SvelteKit's deserialize reads it (the shared stub returns the raw text).
+vi.mock('$app/forms', async () => {
+  const { parse } = await import('devalue')
+  return {
+    enhance: () => ({ destroy: () => undefined }),
+    applyAction: () => Promise.resolve(),
+    deserialize: (text: string) => {
+      const r = JSON.parse(text) as { type: string; status: number; data: string }
+      return { ...r, data: parse(r.data) }
+    },
+  }
+})
 
 const members = [
   { id: 'ben', name: 'Ben Ode' },
@@ -225,6 +239,63 @@ describe('event-dialog.svelte', () => {
       })
       await expect.element(page.getByRole('link', { name: 'Join call' })).toHaveAttribute('href', '/calls/c1')
       await expect.element(page.getByRole('button', { name: 'Remove call' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('describe the event (wish baf740d2)', () => {
+    it('fills the form from calendar.event_parse; the person still edits and saves', async () => {
+      const posts: Array<{ url: string; body: FormData }> = []
+      const realFetch = window.fetch
+      window.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+        posts.push({ url: String(url), body: init?.body as FormData })
+        const parsed = {
+          title: 'Lunch with Ben',
+          location: null,
+          day: '2026-11-17',
+          allDay: false,
+          startTime: '14:00',
+          endDay: '2026-11-17',
+          endTime: '15:00',
+          repeat: { freq: 'WEEKLY', interval: 1, days: ['TU'] },
+          visibility: null,
+          withCall: false,
+          guests: ['ben'],
+          externalGuests: [],
+        }
+        return new Response(JSON.stringify({ type: 'success', status: 200, data: stringify({ action: 'parse', ok: true, parsed }) }), {
+          headers: { 'content-type': 'application/json' },
+        })
+      }) as typeof fetch
+      try {
+        render(EventDialog, {
+          open: true,
+          draft: newDraft({ day: '2026-11-16', time: '09:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
+          members,
+          timeZones,
+        })
+        await page.getByRole('textbox', { name: 'Describe the event' }).fill('tomorrow 2 to 3 lunch with Ben, weekly')
+        await page.getByRole('button', { name: 'Fill in' }).click()
+        await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Lunch with Ben')
+        expect(posts[0]!.url).toContain('?/parse')
+        expect(posts[0]!.body.get('text')).toBe('tomorrow 2 to 3 lunch with Ben, weekly')
+        expect(posts[0]!.body.get('timeZone')).toBe('Europe/Berlin')
+        await page.getByRole('textbox', { name: 'Title' }).fill('Lunch with Ben (edited)')
+        expect(posted().input).toMatchObject({
+          title: 'Lunch with Ben (edited)',
+          start: '2026-11-17T14:00',
+          end: '2026-11-17T15:00',
+          rrule: 'FREQ=WEEKLY;BYDAY=TU',
+          attendees: [{ memberId: 'ben' }],
+        })
+      } finally {
+        window.fetch = realFetch
+      }
+    })
+
+    it('is offered only for a new event', async () => {
+      render(EventDialog, { open: true, draft: { ...seriesInstance }, members, timeZones })
+      await expect.element(page.getByTestId('event-form')).toBeInTheDocument()
+      await expect.element(page.getByTestId('event-describe')).not.toBeInTheDocument()
     })
   })
 })

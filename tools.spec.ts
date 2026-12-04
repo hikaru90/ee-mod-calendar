@@ -7,6 +7,7 @@ import { CALENDAR_TOOL_NAMES, CALENDAR_WRITE_TOOLS } from './manifest'
 import { memoryProposalStore } from './proposal-store'
 import { createEvent, defaultVisibility, listCalendar } from './service'
 import { fixture, timed, user } from './test-fixtures'
+import type { EventDecide } from './event-parse'
 import { createCalendarTools } from './tools'
 
 /** An agent principal that is no person (an API key of no member). */
@@ -359,5 +360,45 @@ describe('calendar.* tools: reminders and calls', () => {
     await expect(
       tools['calendar.add_call'].handler(brainFor('ben'), { id: event.id, call_id: 'not-mine' }),
     ).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
+describe('calendar.event_parse (wish baf740d2)', () => {
+  function parseTool(seen: Array<{ kind: string; people?: string[] }>) {
+    const f = fixture()
+    const decide: EventDecide = {
+      one: async (kind) => ({ choice: kind.id === 'calendar.event_start_hour' ? 'h14' : kind.id === 'calendar.event_end_hour' ? 'h15' : kind.id === 'calendar.event_quarter' ? 'm00' : kind.choices.includes('unsaid') ? 'unsaid' : kind.id === 'calendar.event_repeat' ? 'none' : kind.choices[kind.choices.length - 1]!, distribution: {} }),
+      many: async (kind, inputs) => {
+        seen.push({ kind: kind.id, people: kind.id === 'calendar.event_guest' ? inputs.map((i) => (i as unknown as { person: { key: string } }).person.key) : undefined })
+        return inputs.map(() => ({ choice: kind.choices[kind.choices.length - 1]!, distribution: {} }))
+      },
+    }
+    const list = createCalendarTools({
+      deps: async () => f.deps,
+      agentPerson: async () => null,
+      eventDecide: decide,
+      contacts: async () => [{ name: 'Carla', email: 'carla@acme.test' }],
+      now: () => new Date('2026-11-15T08:00:00Z'),
+    })
+    return list.find((t) => t.name === 'calendar.event_parse')!
+  }
+
+  it('parses as the person: colleagues but not themselves, and their contacts, are the guest candidates; saves nothing', async () => {
+    const seen: Array<{ kind: string; people?: string[] }> = []
+    const out = (await parseTool(seen).handler(humanCtx('ana'), { text: 'lunch at 2', time_zone: 'Europe/Berlin' })) as { event: { startTime: string; endTime: string } }
+    expect(out.event).toMatchObject({ startTime: '14:00', endTime: '15:00' })
+    const people = seen.filter((s) => s.kind === 'calendar.event_guest').flatMap((s) => s.people ?? [])
+    expect(people).not.toContain('member:ana')
+    expect(people).toContain('contact:carla@acme.test')
+    expect(people.some((p) => p.startsWith('member:'))).toBe(true)
+  })
+
+  it('an agent that is no person has no calendar to describe an event for', async () => {
+    await expect(parseTool([]).handler(agentCtx, { text: 'lunch', time_zone: 'Europe/Berlin' })).rejects.toThrow(/Only a person/)
+  })
+
+  it('is a read: in the tool names, not approval-gated', () => {
+    expect(CALENDAR_TOOL_NAMES).toContain('calendar.event_parse')
+    expect(CALENDAR_WRITE_TOOLS as readonly string[]).not.toContain('calendar.event_parse')
   })
 })

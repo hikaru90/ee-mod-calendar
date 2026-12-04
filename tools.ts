@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { actsAsMember } from '$lib/kernel/principals'
 import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
+import { CalendarError } from './errors'
 import { addCall, inviteToCall, removeCall } from './event-calls'
+import { EVENT_PARSE_LIMITS, liveEventDecide, parseEventText, type EventDecide } from './event-parse'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
 import { reminderMinutes, setReminderMinutes } from './reminders'
@@ -50,8 +52,33 @@ export type CalendarToolDeps = {
   bookingDeps?: () => Promise<BookingDeps>
   /** Google / Microsoft sync (K5/K6). */
   syncDeps?: () => Promise<ConnectionsDeps>
+  /** Jev, for calendar.event_parse (live: decide / decideMany). */
+  eventDecide?: EventDecide
+  /** The contacts the caller may see, with an address (live: Contacts' `contacts.list` as the caller; none when it is off). */
+  contacts?: (ctx: ToolContext) => Promise<Array<{ name: string; email: string }>>
   now?: () => Date
 }
+
+/**
+ * Contacts is its own module, so the calendar reaches it the way any module does: its registry
+ * read, as the caller, so Contacts' visibility rule decides. Off: no `contacts.list`, no contacts.
+ */
+async function liveContacts(ctx: ToolContext): Promise<Array<{ name: string; email: string }>> {
+  const { appKernel } = await import('$lib/server/boot')
+  const registry = (await appKernel()).registry
+  if (!registry.get('contacts.list')) return []
+  const out = (await registry.execute('contacts.list', {}, ctx)) as {
+    contacts: { name: string; channels: { type: string; value: string }[] }[]
+  }
+  return out.contacts.flatMap((c) => c.channels.filter((ch) => ch.type === 'email').map((ch) => ({ name: c.name, email: ch.value })))
+}
+
+const parseInput = z
+  .object({
+    text: z.string().min(1).max(EVENT_PARSE_LIMITS.text).describe('the event in the person\'s own words, e.g. "next Tuesday from 2 to 3 lunch with Ana, every week"'),
+    time_zone: z.string().min(1).describe('IANA zone the words are meant in, e.g. Europe/Berlin (the person\'s own)'),
+  })
+  .strict()
 
 const DEFAULT_DAYS = 7
 const instant = z.string().min(1).describe('ISO date-time, e.g. 2026-11-16T00:00:00Z')
@@ -294,6 +321,8 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
   const bookingDeps = opts.bookingDeps ?? liveBookingDeps
   const clock = opts.now ?? (() => new Date())
   const syncDeps = opts.syncDeps ?? liveSyncDeps
+  const eventDecide = opts.eventDecide ?? liveEventDecide
+  const contacts = opts.contacts ?? liveContacts
 
   async function actorOf(ctx: ToolContext): Promise<Actor> {
     // A person — themselves, or the brain acting as them (CB3: the principal IS the person).
@@ -403,6 +432,33 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       handler: async (ctx, input) => ({
         bookings: await listBookings(await bookingDeps(), await actorOf(ctx), { pageId: listBookingsInput.parse(input).page_id }),
       }),
+    },
+    {
+      name: 'calendar.event_parse',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'Turn a description of an event in the person\'s own words ("next Tuesday from 2 to 3 lunch with Ana, every week") into the event\'s fields — title, day, start and end (or all day), repeat, guests (colleagues and contacts), place, visibility, a video call. The decision model picks each field from its closed set; nothing is saved. Fields not said are null. Review them, then calendar.create_event.',
+      auditClass: 'read',
+      inputSchema: parseInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => {
+        const i = parseInput.parse(input)
+        const actor = await actorOf(ctx)
+        if (actor.kind !== 'user') throw new CalendarError('forbidden', 'Only a person (or an agent acting for one) describes an event: it is parsed for their calendar.')
+        const d = await deps()
+        return {
+          event: await parseEventText(
+            {
+              decide: eventDecide,
+              members: async () => (await d.members()).filter((m) => m.id !== actor.userId).map((m) => ({ id: m.id, name: m.name || m.email })),
+              contacts: () => contacts(ctx),
+              now: clock,
+            },
+            actor.userId,
+            { text: i.text, timeZone: i.time_zone },
+          ),
+        }
+      },
     },
     {
       name: 'calendar.create_event',
