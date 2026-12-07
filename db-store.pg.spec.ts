@@ -171,6 +171,19 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
     expect(await store.defaultVisibility(ana)).toBe('private')
   })
 
+  it('keeps the full-week switch per member and one set of work days for the company', async () => {
+    const store = dbCalendarStore(db)
+    expect(await store.fullWeek(`${ana}-week`)).toBeNull()
+    await store.setFullWeek(ana, true, new Date())
+    expect(await store.fullWeek(ana)).toBe(true)
+    const before = await store.workDays()
+    await store.setWorkDays(['TU', 'SA'], ana, new Date())
+    await store.setWorkDays(['MO', 'SU'], ana, new Date())
+    expect(await store.workDays()).toEqual(['MO', 'SU'])
+    if (before) await store.setWorkDays(before, ana, new Date())
+    else await sql`delete from calendar_company_settings`
+  })
+
   it('keeps each member’s reminder lead (absent until chosen, 10 for a row made by another setting, null = off)', async () => {
     const store = dbCalendarStore(db)
     expect(await store.reminderMinutes([cara, dan])).toEqual(new Map())

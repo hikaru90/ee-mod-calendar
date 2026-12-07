@@ -20,6 +20,7 @@ import {
 } from '../../../proposals'
 import { reminderMinutes, setReminderMinutes } from '../../../reminders'
 import {
+  canSetWorkDays,
   createEvent,
   defaultVisibility,
   deleteEvent,
@@ -27,11 +28,17 @@ import {
   listCalendar,
   setDefaultVisibility,
   setShowWeekNumbers,
+  setWeekView,
+  setWorkDays,
   showWeekNumbers,
   updateEvent,
+  weekView,
+  workDays,
 } from '../../../service'
 import { parseDay } from '../../../time'
 import {
+  daysOn,
+  leftOut,
   parseView,
   viewDays,
   viewHeading,
@@ -40,7 +47,7 @@ import {
 
 /**
  * /m/calendar (plan/calendar.md K2): the person's own calendar by day, week
- * (the default) or month in their time zone (?view=, ?date=), the dialog's
+ * (the default; the company's work days, or all seven days) or month in their time zone (?view=, ?date=), the dialog's
  * create / change / delete, their default visibility, and colleagues'
  * availability for the people picked (?with=, free/busy only).
  * K7: the appointments found in the person's mail, to accept, edit (the
@@ -89,7 +96,7 @@ export const load = (async ({ locals, url }) => {
     const selected = [...new Set(url.searchParams.getAll('with'))]
     const sync = await liveSyncDeps()
     const { listConnections, providerStatus } = await import('../../../sync/connections')
-    const [connections, proposals, occurrences, members, visibility, weekNumbers, reminder, people] = await Promise.all([
+    const [connections, proposals, occurrences, members, visibility, weekNumbers, reminder, week, companyDays, adminDays, people] = await Promise.all([
       listConnections(sync, actor.userId),
       openProposals(await liveProposalDeps(), actor),
       listCalendar(d, actor, { from: range.from.toISOString(), to: range.to.toISOString() }),
@@ -97,6 +104,9 @@ export const load = (async ({ locals, url }) => {
       defaultVisibility(d, actor),
       showWeekNumbers(d, actor),
       reminderMinutes(d, actor),
+      weekView(d, actor),
+      workDays(d),
+      canSetWorkDays(d, actor),
       selected.length === 0
         ? Promise.resolve([])
         : freeBusy(d, actor, {
@@ -105,12 +115,18 @@ export const load = (async ({ locals, url }) => {
             to: availabilityRange.to.toISOString(),
           }),
     ])
+    // The whole week is read either way: what the work week leaves out is counted, never lost unnoticed.
+    const days = view === 'week' && week === 'work' ? daysOn(range.days, companyDays) : range.days
     return {
       view,
       date,
       today,
-      heading: viewHeading(view, date),
-      days: range.days,
+      heading: viewHeading(view, date, days),
+      days,
+      week,
+      workDays: companyDays,
+      canSetWorkDays: adminDays,
+      leftOut: leftOut(occurrences, range.days, days, timeZone),
       timeZone,
       occurrences,
       members: members
@@ -299,6 +315,24 @@ export const actions = {
     return calendarAction('removeCall', 'Removing the video call from an event', async () => {
       await removeCall(await liveCalendarDeps(), actor, text(form, 'id'))
       return { action: 'removeCall' as const, ok: true }
+    })
+  },
+  /** The "Full week" switch, and the hint about events on days not shown: the work days or all seven. */
+  weekView: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('weekView', 'Switching between the work week and the full week', async () => {
+      await setWeekView(await liveCalendarDeps(), actor, text(form, 'week'))
+      return { action: 'weekView' as const, ok: true }
+    })
+  },
+  /** The company's work days (owner and admins). */
+  workDays: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('workDays', 'Saving the company’s work days', async () => {
+      await setWorkDays(await liveCalendarDeps(), actor, form.getAll('day'))
+      return { action: 'workDays' as const, ok: true }
     })
   },
   /** The "Week numbers" switch by the view picker (Contribute 9ae58a4e): on or off. */

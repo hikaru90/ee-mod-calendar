@@ -1,3 +1,4 @@
+import type { InviteDeps, InvitePush } from './invites'
 import type { StoredMailRef } from './mail-scan'
 import type { ProposalDeps, ProposalMail } from './proposals'
 import { getPort } from '$lib/module-host/ports'
@@ -41,6 +42,30 @@ export function proposalDeps(): Promise<ProposalDeps> {
   return depsPromise
 }
 
+/** Invitations by mail (./invites.ts): the proposals' deps, the invitations table, Email's port, and each person's language and zone. */
+export async function inviteDeps(): Promise<InviteDeps> {
+  const { calendar, proposals } = await proposalDeps()
+  const { appSql, createScopedDrizzle } = await import('$lib/server/db')
+  const { dbInviteStore } = await import('./invite-db-store')
+  const { readerOf } = await import('./reminders-live')
+  return {
+    calendar,
+    proposals,
+    invites: dbInviteStore(createScopedDrizzle(appSql)),
+    readerOf,
+    mail: {
+      invitationMail: async (userId, messageId) => (await personalMail()).invitationMail(userId, messageId),
+      calendarParts: async (userId, messageId) => (await personalMail()).calendarParts(userId, messageId),
+    },
+  }
+}
+
+/** To the person's devices with notifications on; none is fine (the bell has it), a failed delivery throws. */
+const pushInvite: InvitePush = async (memberId, payload) => {
+  const { pushToPerson } = await import('$lib/server/push/person')
+  await pushToPerson(memberId, payload)
+}
+
 /** The inbox ingest's hook (the `calendar.mail-scan` port): queue the appointment reading of a mail stored in a personal Inbox. */
 export async function queueAppointmentScan(mail: StoredMailRef): Promise<boolean> {
   const { queueScan, CALENDAR_MAIL_PROPOSAL_JOB } = await import('./mail-scan')
@@ -49,6 +74,7 @@ export async function queueAppointmentScan(mail: StoredMailRef): Promise<boolean
   return queueScan(
     {
       pluginOn: (id, work) => pluginOn(id, work),
+      readers: async (mailboxId) => (await personalMail()).readers(mailboxId),
       enqueue: async (job) => {
         await enqueueUserJob({ userId: job.userId, jobType: CALENDAR_MAIL_PROPOSAL_JOB, runAfter: new Date(), dedupeKey: job.dedupeKey, payload: job.payload })
       },
@@ -61,6 +87,7 @@ export async function queueAppointmentScan(mail: StoredMailRef): Promise<boolean
 export async function processCalendarMailProposalJob(job: { userId: string; payload: Record<string, unknown> }): Promise<void> {
   const { runScanJob } = await import('./mail-scan')
   const { scanMail } = await import('./proposals')
+  const { receiveInvitation } = await import('./invites')
   const { liveAppointmentChat } = await import('./mail-extract')
   const { timeZoneFor } = await import('./live')
   const { pluginOn } = await import('$lib/server/plugins/background')
@@ -68,6 +95,7 @@ export async function processCalendarMailProposalJob(job: { userId: string; payl
   const outcome = await runScanJob(
     {
       pluginOn: (id, work) => pluginOn(id, work),
+      invitation: async (j) => receiveInvitation({ ...(await inviteDeps()), push: pushInvite, log: (line, fields) => console.error(line, fields) }, j),
       scan: (j) => scanMail({ ...deps, chat: liveAppointmentChat, timeZoneFor }, j),
       log: (line, fields) => console.info(line, fields),
     },

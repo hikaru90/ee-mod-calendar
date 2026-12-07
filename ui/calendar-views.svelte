@@ -1,11 +1,11 @@
 <script lang="ts">
   /* eslint-disable svelte/no-navigation-without-resolve -- day links are built by the page (dayHref), which resolves them */
   import type { OccurrenceDto } from '../types'
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { Swipe } from '$lib/gestures/swipe'
   import { swipe } from '$lib/gestures/swipe-action'
   import { m } from '$lib/paraglide/messages.js'
-  import { localOf } from '../time'
+  import { localOf, weekdayOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
   import { dayItems, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'
 
@@ -62,24 +62,26 @@
   const PHONE_DAYS = 3
   let scroller = $state<HTMLDivElement | null>(null)
 
-  /** A week shows `visible` of its days from `offset` (all seven, except on a phone). */
-  let visible = $state(7)
+  /** A week shows `visible` of its days from `offset` (all of them, except on a phone). `days` may be the work days only. */
+  let visible = $state(untrack(() => days.length))
   let offset = $state(0)
   const lastPage = $derived(weekPages(days.length, visible).at(-1) ?? 0)
 
-  /** The week's day widths in percent (all seven shown); the hour gutter is apart. */
-  let widths = $state(equalWidths(7))
+  /** The week's day widths in percent (all of its days shown); the hour gutter is apart. */
+  let widths = $state(untrack(() => equalWidths(days.length)))
+  /** The work week and the full week keep their widths apart. */
+  const widthsKey = $derived(columnsKey && (days.length === 7 ? columnsKey : `${columnsKey}.${days.length}`))
   /** The width of the week's head row in px (gutter included), for the minimum. */
   let headWidth = $state(0)
   const GUTTER_PX = 48
   const resizable = $derived(view === 'week' && visible === days.length)
-  const minWidth = $derived(minPercent(headWidth - GUTTER_PX, 7))
+  const minWidth = $derived(minPercent(headWidth - GUTTER_PX, days.length))
   const shownWidths = $derived(resizable ? fitWidths(widths, minWidth) : equalWidths(visible))
 
   onMount(() => {
-    if (view === 'week' && columnsKey) {
+    if (view === 'week' && widthsKey) {
       try {
-        widths = parseWidths(localStorage.getItem(columnsKey), 7) ?? widths
+        widths = parseWidths(localStorage.getItem(widthsKey), days.length) ?? widths
       } catch {
         // Storage blocked (private window): equal widths this visit.
       }
@@ -92,7 +94,7 @@
     if (view !== 'week') return
     const phone = window.matchMedia('(max-width: 639px)')
     const fit = () => {
-      visible = phone.matches ? PHONE_DAYS : 7
+      visible = phone.matches ? Math.min(PHONE_DAYS, days.length) : days.length
       offset = weekStart(days, today, visible)
     }
     fit()
@@ -110,15 +112,15 @@
   /** The widths from now on, kept in this browser (equal ones: nothing kept). */
   function commit(next: number[]): void {
     widths = next
-    if (!columnsKey) return
+    if (!widthsKey) return
     try {
-      if (isEqualWidths(next)) localStorage.removeItem(columnsKey)
-      else localStorage.setItem(columnsKey, JSON.stringify(next))
+      if (isEqualWidths(next)) localStorage.removeItem(widthsKey)
+      else localStorage.setItem(widthsKey, JSON.stringify(next))
     } catch {
       // Storage blocked: the widths last this visit.
     }
   }
-  const resetWidths = () => commit(equalWidths(7))
+  const resetWidths = () => commit(equalWidths(days.length))
 
   /** Edge `i` is day i's right edge: right widens it, left narrows it; Home makes all days equal. */
   function onEdgeKey(e: KeyboardEvent, i: number): void {
@@ -230,7 +232,7 @@
               {@const i = days.indexOf(day)}
               <div class="relative flex min-w-0 items-center justify-between gap-1 border-l border-border/60 py-1 pr-0.5 pl-1.5" data-testid="calendar-week-head">
                 <a href={dayHref(day)} class="flex min-w-0 items-center gap-1 rounded text-xs hover:underline" aria-current={day === today ? 'date' : undefined} aria-label={longDay(day)}>
-                  <span class="truncate text-muted-foreground">{WEEKDAY_SHORT[i]()}</span>
+                  <span class="truncate text-muted-foreground">{WEEKDAY_SHORT[weekdayOf(day)]()}</span>
                   <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-full font-medium {day === today ? 'bg-primary text-primary-foreground' : ''}"
                     >{Number(day.slice(8))}</span
                   >
@@ -244,10 +246,10 @@
                     role="separator"
                     tabindex="0"
                     aria-orientation="vertical"
-                    aria-label={m.calendar_views_resize({ weekday: WEEKDAY_NAMES[i]() })}
+                    aria-label={m.calendar_views_resize({ weekday: WEEKDAY_NAMES[weekdayOf(day)]() })}
                     aria-valuenow={Math.round(shownWidths[i])}
                     aria-valuemin={Math.round(minWidth)}
-                    aria-valuemax={Math.round(100 - 6 * minWidth)}
+                    aria-valuemax={Math.round(100 - (days.length - 1) * minWidth)}
                     title={m.calendar_views_resize_hint()}
                     class="group absolute inset-y-0 -right-1.5 z-20 flex w-3 cursor-col-resize justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     style="touch-action: none"
@@ -285,7 +287,7 @@
           {#each shown as day (day)}
             <div class="relative min-w-0 border-l border-border/60 {day === today ? 'bg-muted/30' : ''}" role="group" aria-label={longDay(day)} data-testid="calendar-week-day">
               {#each hours as h, i (h)}
-                <!-- Out of the tab order (168 of them); the day's "+" starts an event by keyboard. -->
+                <!-- Out of the tab order (24 per day); the day's "+" starts an event by keyboard. -->
                 <button
                   type="button"
                   tabindex="-1"

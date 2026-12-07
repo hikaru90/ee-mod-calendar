@@ -21,6 +21,7 @@
     }
   ],
   "ports": [
+    "calendar.invites",
     "calendar.mail-scan",
     "calendar.reminders",
     "calendar.call-events"

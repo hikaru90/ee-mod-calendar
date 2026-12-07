@@ -1,3 +1,4 @@
+import type { Weekday } from './recurrence'
 import type { AttendeeRow, CalendarStore, EventRow, ReminderKey } from './store'
 import type { Visibility } from './types'
 
@@ -11,6 +12,8 @@ export function memoryCalendarStore(): CalendarStore & {
   const guests = new Map<string, AttendeeRow>()
   const prefs = new Map<string, Visibility>()
   const weekNumbers = new Map<string, boolean>()
+  const fullWeek = new Map<string, boolean>()
+  let workDays: Weekday[] | null = null
   const reminderLeads = new Map<string, number | null>()
   const claimed = new Map<string, ReminderKey>()
   const claimKey = (k: ReminderKey) => `${k.eventId}|${k.occurrenceStart.getTime()}|${k.memberId}`
@@ -87,6 +90,18 @@ export function memoryCalendarStore(): CalendarStore & {
     },
     async setWeekNumbers(memberId, on) {
       weekNumbers.set(memberId, on)
+    },
+    async fullWeek(memberId) {
+      return fullWeek.get(memberId) ?? null
+    },
+    async setFullWeek(memberId, on) {
+      fullWeek.set(memberId, on)
+    },
+    async workDays() {
+      return workDays && [...workDays]
+    },
+    async setWorkDays(days) {
+      workDays = [...days]
     },
     async reminderMinutes(memberIds) {
       return new Map(memberIds.filter((id) => reminderLeads.has(id)).map((id) => [id, reminderLeads.get(id)!]))

@@ -8,7 +8,7 @@ import type { ReminderPush } from './reminders'
  * push to a person). An event with a call opens the call.
  */
 
-async function readerOf(memberId: string): Promise<{ locale: 'en' | 'de'; timeZone: string }> {
+export async function readerOf(memberId: string): Promise<{ locale: 'en' | 'de'; timeZone: string }> {
   const { withDbUser } = await import('$lib/server/db')
   const { memberUiLocale } = await import('$lib/server/members/language-db')
   const { getUserPreferredTimezone } = await import('$lib/server/memory/user-timezone')

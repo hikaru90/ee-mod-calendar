@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { page, userEvent } from 'vitest/browser'
 import CalendarViews from './calendar-views.svelte'
-import { viewDays } from './layout'
+import { daysOn, viewDays } from './layout'
 
 const occ = (key: string, title: string, start: string, end: string, over: Partial<OccurrenceDto> = {}): OccurrenceDto => ({
   key,
@@ -65,6 +65,40 @@ describe('calendar-views.svelte', () => {
     expect(p.oncreate).toHaveBeenCalledWith('2026-11-20', null)
     await page.getByRole('button', { name: 'New event on Friday, 20 November 2026 at 14:00' }).click()
     expect(p.oncreate).toHaveBeenCalledWith('2026-11-20', '14:00')
+  })
+
+  it('work week: five days fill the width, on a phone three at a time; its widths are its own', async () => {
+    await page.viewport(1280, 900)
+    localStorage.setItem('cols', JSON.stringify([40, 10, 10, 10, 10, 10, 10]))
+    const p = { ...props('week', [planning, away]), days: daysOn(viewDays('week', '2026-11-18'), ['MO', 'TU', 'WE', 'TH', 'FR']), columnsKey: 'cols' }
+    const { unmount } = render(CalendarViews, p)
+    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '5')
+    const heads = await page.getByTestId('calendar-week-head').elements()
+    expect(heads.map((h) => h.textContent?.trim().slice(0, 3))).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])
+    const [first, second] = heads.map((h) => h.getBoundingClientRect().width)
+    expect(Math.abs(first - second)).toBeLessThan(2)
+    await expect.element(page.getByRole('list', { name: 'All day on Friday, 20 November 2026' })).toHaveTextContent('Away')
+    await page.getByRole('button', { name: 'New event on Friday, 20 November 2026 at 14:00' }).click()
+    expect(p.oncreate).toHaveBeenCalledWith('2026-11-20', '14:00')
+    await unmount()
+    localStorage.removeItem('cols')
+
+    await page.viewport(375, 800)
+    render(CalendarViews, p)
+    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
+    // It opens on the page with today (Wednesday to Friday); Monday is one page back.
+    await expect.element(page.getByRole('group', { name: 'Friday, 20 November 2026' })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Later days' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Earlier days' }).click()
+    await expect.element(page.getByRole('group', { name: 'Monday, 16 November 2026' })).toBeVisible()
+    await page.viewport(1280, 900)
+  })
+
+  it('work days that do not start on Monday keep their names', async () => {
+    await page.viewport(1280, 900)
+    render(CalendarViews, { ...props('week', []), days: daysOn(viewDays('week', '2026-11-18'), ['TU', 'SA']) })
+    const heads = await page.getByTestId('calendar-week-head').elements()
+    expect(heads.map((h) => h.textContent?.trim().slice(0, 3))).toEqual(['Tue', 'Sat'])
   })
 
   it('week on a phone: three days side by side, paged — never stacked', async () => {

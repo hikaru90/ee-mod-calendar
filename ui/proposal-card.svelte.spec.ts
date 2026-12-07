@@ -20,6 +20,10 @@ const proposal: ProposalDto = {
     { email: 'sam@sender.example', name: null },
   ],
   eventId: null,
+  organizer: null,
+  allDay: false,
+  rrule: null,
+  replacesEventId: null,
   mail: { messageId: 'm-1', mailboxId: 'b-1', subject: 'Re: Kurzer Call?', from: { name: 'Mara Voss', address: 'mara@sender.example' } },
 }
 
@@ -36,6 +40,16 @@ describe('proposal-card.svelte', () => {
     await expect.element(card.getByText('https://meet.example/abc')).toBeVisible()
     await expect.element(card.getByText('Mara Voss, sam@sender.example', { exact: true })).toBeVisible()
     await expect.element(card.getByText(/Nothing is on your calendar yet\. Accept adds it and sends an invitation to Mara Voss, sam@sender\.example/)).toBeVisible()
+  })
+
+  it('a real invitation: its organiser, and that Accept sends nothing', async () => {
+    const invitation = { ...proposal, call: null, attendees: [], organizer: { email: 'mara@sender.example', name: 'Mara Voss' }, allDay: true, localStart: '2026-11-19', localEnd: '2026-11-19' }
+    render(ProposalCard, { proposal: invitation })
+    const card = page.getByTestId('calendar-proposal')
+    await expect.element(card.getByRole('heading', { name: 'Invitation in this mail' })).toBeVisible()
+    await expect.element(card.getByText('Mara Voss', { exact: true })).toBeVisible()
+    await expect.element(card.getByText('Thursday, 19 November 2026')).toBeVisible()
+    await expect.element(card.getByText(/The organiser gets no automatic answer/)).toBeVisible()
   })
 
   it('Accept and Dismiss post the proposal to the page; Edit goes to Calendar', async () => {

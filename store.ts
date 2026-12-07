@@ -1,3 +1,4 @@
+import type { Weekday } from './recurrence'
 import type { AttendeeRole, EventSource, EventStatus, Rsvp, Visibility } from './types'
 
 /** A stored event: a single event, a series (rrule set) or a changed instance of a series (recurrenceId set). */
@@ -96,6 +97,12 @@ export type CalendarStore = {
   /** Whether the member's views show ISO week numbers; null when they never chose. */
   weekNumbers(memberId: string): Promise<boolean | null>
   setWeekNumbers(memberId: string, on: boolean, at: Date): Promise<void>
+  /** Whether the member's week shows all seven days; null when they never chose. */
+  fullWeek(memberId: string): Promise<boolean | null>
+  setFullWeek(memberId: string, on: boolean, at: Date): Promise<void>
+  /** The company's work days, Monday first; null when no admin chose any. */
+  workDays(): Promise<Weekday[] | null>
+  setWorkDays(days: readonly Weekday[], by: string, at: Date): Promise<void>
   /** Each member's reminder lead in minutes (null = no reminders); members who never chose are absent. */
   reminderMinutes(memberIds: readonly string[]): Promise<Map<string, number | null>>
   setReminderMinutes(memberId: string, minutes: number | null, at: Date): Promise<void>

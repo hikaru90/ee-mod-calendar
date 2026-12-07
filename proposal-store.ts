@@ -28,6 +28,12 @@ export type ProposalRow = {
   attendees: ProposalGuest[]
   /** The event made on accept. */
   eventId: string | null
+  /** A real invitation (text/calendar): who organises it; null = found in the mail's text. */
+  organizer: ProposalGuest | null
+  allDay: boolean
+  rrule: string | null
+  /** An updated invitation: the event accepted before, which Accept changes. */
+  replacesEventId: string | null
   createdAt: Date
   decidedAt: Date | null
 }

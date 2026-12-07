@@ -1,26 +1,29 @@
+import type { ReceiveOutcome } from './invites'
 import type { ScanOutcome } from './proposals'
+import type { StoredMailRef } from '$lib/ports/calendar'
 import { isLlmNotConfiguredError } from '$lib/server/llm/errors'
 
 /**
  * When a mail is read for an appointment (K7), off the request path: the
  * inbox ingest tells us a row was stored; a mail in the Inbox folder of a
- * personal mailbox queues one job for its holder (deduped per mail); the job
- * queue runs it later. Both ends do nothing while the Calendar plugin is
+ * personal mailbox queues one job for its holder (deduped per mail); a mail
+ * with a calendar part queues one for everyone who reads the mailbox, shared
+ * ones included (./invites.ts). The job queue runs it later: the invitation
+ * first, and only without one the mail's text. Both ends do nothing while the Calendar plugin is
  * switched off (owner, 2026-11-12: off means off — no background work).
  */
 
 export const CALENDAR_MAIL_PROPOSAL_JOB = 'calendar_mail_proposal' as const
 export const SCAN_WORK = 'reading received mail for appointments'
 
-export type StoredMailRef = {
-  messageId: string
-  mailbox: { id: string; kind: 'personal' | 'shared'; ownerUserId: string | null }
-  folder: string
-}
+
+export type { StoredMailRef }
 
 export type QueueDeps = {
+  /** Who reads a mailbox (asked only for a mail with a calendar part). */
+  readers: (mailboxId: string) => Promise<string[]>
   pluginOn: (pluginId: string, work: string) => Promise<boolean>
-  enqueue: (job: { userId: string; dedupeKey: string; payload: { messageId: string } }) => Promise<void>
+  enqueue: (job: { userId: string; dedupeKey: string; payload: { messageId: string; calendarPart: boolean } }) => Promise<void>
 }
 
 /** Whose appointment reading a stored mail is: the holder of a personal mailbox, for mail in its Inbox (not spam, not sent). */
@@ -30,20 +33,25 @@ export function scanHolder(mail: StoredMailRef): string | null {
 }
 
 export async function queueScan(d: QueueDeps, mail: StoredMailRef): Promise<boolean> {
-  const userId = scanHolder(mail)
-  if (userId === null) return false
+  const holder = scanHolder(mail)
+  const invitation = mail.calendarPart && mail.folder === 'inbox'
+  if (holder === null && !invitation) return false
   if (!(await d.pluginOn('calendar', SCAN_WORK))) return false
-  await d.enqueue({ userId, dedupeKey: `calendar-proposal:${mail.messageId}`, payload: { messageId: mail.messageId } })
-  return true
+  const people = new Set([...(holder === null ? [] : [holder]), ...(invitation ? await d.readers(mail.mailbox.id) : [])])
+  for (const userId of people)
+    await d.enqueue({ userId, dedupeKey: `calendar-proposal:${mail.messageId}`, payload: { messageId: mail.messageId, calendarPart: mail.calendarPart } })
+  return people.size > 0
 }
 
 export type JobDeps = {
+  /** The mail's invitation, for this person; 'none' when it carries none. */
+  invitation: (job: { userId: string; messageId: string }) => Promise<ReceiveOutcome>
   pluginOn: (pluginId: string, work: string) => Promise<boolean>
   scan: (job: { userId: string; messageId: string }) => Promise<ScanOutcome>
   log: (line: string, fields: Record<string, string>) => void
 }
 
-export type JobOutcome = ScanOutcome | 'plugin_off' | 'no_provider'
+export type JobOutcome = ScanOutcome | Exclude<ReceiveOutcome, 'none'> | 'plugin_off' | 'no_provider'
 
 /**
  * One queued reading. A malformed payload fails loud. No company AI provider
@@ -54,6 +62,10 @@ export async function runScanJob(d: JobDeps, job: { userId: string; payload: Rec
   const messageId = job.payload.messageId
   if (typeof messageId !== 'string' || messageId === '') throw new Error('calendar_mail_proposal job without a messageId')
   if (!(await d.pluginOn('calendar', SCAN_WORK))) return 'plugin_off'
+  if (job.payload.calendarPart === true) {
+    const told = await d.invitation({ userId: job.userId, messageId })
+    if (told !== 'none') return told
+  }
   try {
     return await d.scan({ userId: job.userId, messageId })
   } catch (err) {

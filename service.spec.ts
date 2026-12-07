@@ -8,7 +8,11 @@ import {
   listCalendar,
   setDefaultVisibility,
   setShowWeekNumbers,
+  setWeekView,
+  setWorkDays,
   showWeekNumbers,
+  weekView,
+  workDays,
   updateEvent,
 } from './service'
 import { agent, fixture, timed, user } from './test-fixtures'
@@ -330,5 +334,25 @@ describe('changing and deleting', () => {
     const { deps } = fixture()
     const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00'))
     await expect(updateEvent(deps, user('ana'), e.id, { title: 'x' }, { occurrenceStart: e.start })).rejects.toThrow('not a recurring')
+  })
+})
+
+describe('the work week', () => {
+  it('a week shows the work days until the person switches to the full week; each person apart', async () => {
+    const { deps } = fixture()
+    expect(await weekView(deps, user('ana'))).toBe('work')
+    expect(await setWeekView(deps, user('ana'), 'full')).toBe('full')
+    expect([await weekView(deps, user('ana')), await weekView(deps, user('ben'))]).toEqual(['full', 'work'])
+    await expect(setWeekView(deps, user('ana'), 'month')).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('the company works Monday to Friday until its owner or an admin says otherwise', async () => {
+    const { deps } = fixture()
+    expect(await workDays(deps)).toEqual(['MO', 'TU', 'WE', 'TH', 'FR'])
+    expect(await setWorkDays(deps, user('olga'), ['SU', 'SA', 'FR', 'FR'])).toEqual(['FR', 'SA', 'SU'])
+    expect(await workDays(deps)).toEqual(['FR', 'SA', 'SU'])
+    await expect(setWorkDays(deps, user('ana'), ['MO'])).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(setWorkDays(deps, user('adam'), [])).rejects.toMatchObject({ code: 'invalid' })
+    await expect(setWorkDays(deps, user('adam'), ['XX'])).rejects.toMatchObject({ code: 'invalid' })
   })
 })

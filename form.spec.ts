@@ -181,6 +181,10 @@ describe('the dialog for an appointment found in mail (K7 Edit)', () => {
     call: 'https://meet.example/abc',
     attendees: [{ email: 'mara@sender.example', name: 'Mara Voss' }],
     eventId: null,
+    organizer: null,
+    allDay: false,
+    rrule: null,
+    replacesEventId: null,
     mail: { messageId: 'm-1', mailboxId: 'b-1', subject: 'Re: Call?', from: { name: 'Mara Voss', address: 'mara@sender.example' } },
   }
 

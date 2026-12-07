@@ -1,3 +1,4 @@
+import type { Weekday } from './recurrence'
 import { m } from '$lib/paraglide/messages.js'
 
 /**
@@ -46,6 +47,12 @@ export const CALENDAR_LIMITS = {
 export const REMINDER_CHOICES = [0, 5, 10, 15, 30, 60] as const
 export type ReminderMinutes = (typeof REMINDER_CHOICES)[number]
 export const DEFAULT_REMINDER_MINUTES: ReminderMinutes = 10
+
+/** The week view: the company's work days (the default), or all seven days. */
+export const WEEK_VIEWS = ['work', 'full'] as const
+export type WeekView = (typeof WEEK_VIEWS)[number]
+/** The company's work days until an admin chooses others. */
+export const DEFAULT_WORK_DAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR']
 
 /** Where a call on an event is joined (the Calls screen; it opens another provider's link itself). */
 export const callJoinPath = (callId: string): string => `/calls/${encodeURIComponent(callId)}`
@@ -143,7 +150,7 @@ export type ProposalDto = {
   start: string
   end: string
   timeZone: string
-  /** Wall times in timeZone (`YYYY-MM-DDTHH:mm`). */
+  /** Wall times in timeZone (`YYYY-MM-DDTHH:mm`), or days with an inclusive end when all-day. */
   localStart: string
   localEnd: string
   location: string | null
@@ -153,6 +160,12 @@ export type ProposalDto = {
   attendees: Array<{ email: string; name: string | null }>
   /** The event made on accept. */
   eventId: string | null
+  /** A real invitation (text/calendar): who organises it. Null = an appointment found in the mail's text. */
+  organizer: { email: string; name: string | null } | null
+  allDay: boolean
+  rrule: string | null
+  /** An updated invitation: Accept changes this event instead of adding one. */
+  replacesEventId: string | null
   /** The mail it was found in. */
   mail: { messageId: string; mailboxId: string; subject: string; from: { name: string | null; address: string } }
 }

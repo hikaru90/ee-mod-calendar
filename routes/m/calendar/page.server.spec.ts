@@ -62,6 +62,10 @@ const proposalRow: ProposalRow = {
   call: null,
   attendees: [{ email: 'mara@sender.example', name: 'Mara Voss' }],
   eventId: null,
+  organizer: null,
+  allDay: false,
+  rrule: null,
+  replacesEventId: null,
   createdAt: new Date('2026-11-12T08:01:00Z'),
   decidedAt: null,
 }
@@ -140,15 +144,15 @@ describe('/m/calendar', () => {
     expect(out).toMatchObject({
       view: 'week',
       date: '2026-11-18',
-      heading: '16 – 22 November 2026',
+      heading: '16 – 20 November 2026',
       timeZone: 'Europe/Berlin',
       defaultVisibility: 'busy',
     })
-    expect(out.days).toHaveLength(7)
+    expect(out.days).toHaveLength(5)
     expect(out.occurrences.map((o) => o.title)).toEqual(['Planning'])
     expect(out.members.map((m) => m.id)).toEqual(['olga', 'adam', 'ben'])
     expect(out.timeZones).toContain('Europe/Berlin')
-    expect(out.availability).toEqual({ selected: [], days: out.days, people: [] })
+    expect(out.availability).toEqual({ selected: [], days: [...out.days, '2026-11-21', '2026-11-22'], people: [] })
   })
 
   it('shows colleagues’ availability for the picked people — busy, never the title', async () => {
@@ -448,5 +452,30 @@ describe('/m/calendar: appointments from mail (K7)', () => {
       } as never),
     ).toMatchObject({ status: 404 })
     expect(invitations).toEqual([])
+  })
+})
+
+describe('/m/calendar: the work week', () => {
+  type Week = { days: string[]; heading: string; week: string; canSetWorkDays: boolean; leftOut: { count: number; weekend: boolean }; availability: { days: string[] } }
+  const open = async (id: string) =>
+    (await load({ locals: signedIn(id), url: at('?view=week&date=2026-11-18') } as never)) as unknown as Week
+  const run = (name: 'weekView' | 'workDays', id: string, entries: Array<[string, string]>) =>
+    actions[name]({ locals: signedIn(id), request: post(entries) } as never)
+
+  it('shows Monday to Friday and counts what is on the weekend; the switch is remembered', async () => {
+    await createEvent(f.deps, user('ana'), timed('2026-11-21', '10:00', '11:00'))
+    expect(await open('ana')).toMatchObject({ week: 'work', heading: '16 – 20 November 2026', leftOut: { count: 1, weekend: true }, canSetWorkDays: false })
+    expect((await open('ana')).days.length).toBe(5)
+    expect(await run('weekView', 'ana', [['week', 'full']])).toMatchObject({ ok: true })
+    expect(await open('ana')).toMatchObject({ week: 'full', heading: '16 – 22 November 2026', leftOut: { count: 0 } })
+    expect((await open('ben')).days.length).toBe(5)
+  })
+
+  it('an admin sets the company’s work days; a member is refused', async () => {
+    expect((await open('adam')).canSetWorkDays).toBe(true)
+    expect(await run('workDays', 'adam', [['day', 'TU'], ['day', 'SA']])).toMatchObject({ ok: true })
+    expect((await open('ben')).days).toEqual(['2026-11-17', '2026-11-21'])
+    expect(await run('workDays', 'ben', [['day', 'MO']])).toMatchObject({ status: 403 })
+    expect(await run('workDays', 'adam', [])).toMatchObject({ status: 400 })
   })
 })

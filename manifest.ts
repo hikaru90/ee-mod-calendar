@@ -10,6 +10,8 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.accept_proposal',
   'calendar.dismiss_proposal',
   'calendar.set_default_visibility',
+  'calendar.set_week_view',
+  'calendar.set_work_days',
   'calendar.set_reminder',
   'calendar.add_call',
   'calendar.invite_to_call',

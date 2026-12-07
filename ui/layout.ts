@@ -1,4 +1,5 @@
 import { m } from '$lib/paraglide/messages.js'
+import { WEEKDAYS, type Weekday } from '../recurrence'
 import { addDays, dayStart, minutesOfDay, parseDay, weekdayOf } from '../time'
 
 /**
@@ -32,6 +33,24 @@ export function viewDays(view: View, date: string): string[] {
   const first = view === 'day' ? date : view === 'week' ? monday(date) : monday(firstOfMonth(date))
   const count = view === 'day' ? 1 : view === 'week' ? 7 : 42
   return Array.from({ length: count }, (_, i) => addDays(first, i))
+}
+
+/** Of a week's days, the ones shown: the work days. */
+export function daysOn(days: readonly string[], on: readonly Weekday[]): string[] {
+  return days.filter((day) => on.includes(WEEKDAYS[weekdayOf(day)]))
+}
+
+/** What a week without some of its days leaves out: the items on none of the shown days, and whether the left-out days are the weekend. */
+export function leftOut<T extends Timed>(items: readonly T[], all: readonly string[], shown: readonly string[], tz: string): { count: number; weekend: boolean } {
+  const touches = (it: T, day: string) => {
+    const { allDay, timed } = dayItems([it], day, tz)
+    return allDay.length + timed.length > 0
+  }
+  const hidden = all.filter((day) => !shown.includes(day))
+  return {
+    count: items.filter((it) => hidden.some((day) => touches(it, day)) && !shown.some((day) => touches(it, day))).length,
+    weekend: hidden.length > 0 && hidden.every((day) => weekdayOf(day) >= 5),
+  }
 }
 
 export function shiftDate(view: View, date: string, direction: -1 | 1): string {
@@ -99,15 +118,16 @@ export function longDay(day: string): string {
   })
 }
 
-/** What the view shows, in words. */
-export function viewHeading(view: View, date: string): string {
+/** What the view shows, in words (a week: from its first to its last shown day). */
+export function viewHeading(view: View, date: string, days: readonly string[] = viewDays(view, date)): string {
   if (view === 'day') return longDay(date)
   if (view === 'month') return m.calendar_month_year({ month: MONTH_NAMES[parts(date).m - 1](), year: parts(date).y })
-  const days = viewDays('week', date)
-  const [a, b] = [parts(days[0]), parts(days[6])]
-  if (a.y !== b.y) return `${dayMonth(days[0])} ${a.y} – ${dayMonth(days[6])} ${b.y}`
-  if (a.m !== b.m) return `${dayMonth(days[0])} – ${dayMonth(days[6])} ${b.y}`
-  return `${m.calendar_day_only({ day: a.d })} – ${dayMonth(days[6])} ${b.y}`
+  const [first, last] = [days[0], days[days.length - 1]]
+  if (first === last) return longDay(first)
+  const [a, b] = [parts(first), parts(last)]
+  if (a.y !== b.y) return `${dayMonth(first)} ${a.y} – ${dayMonth(last)} ${b.y}`
+  if (a.m !== b.m) return `${dayMonth(first)} – ${dayMonth(last)} ${b.y}`
+  return `${m.calendar_day_only({ day: a.d })} – ${dayMonth(last)} ${b.y}`
 }
 
 /**

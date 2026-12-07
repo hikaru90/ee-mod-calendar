@@ -35,6 +35,8 @@
   import { parseSidePanelHidden, sidePanelKey, sidePanelValue } from '../../../ui/side-panel'
   import SyncSettings from '../../../ui/sync-settings.svelte'
   import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
+  import WeekViewToggle from '../../../ui/week-view-toggle.svelte'
+  import WorkDaysSetting from '../../../ui/work-days-setting.svelte'
 
   /**
    * /m/calendar: your calendar by day, week or month; the event dialog;
@@ -128,6 +130,17 @@
   const weekNumbersError = $derived(
     form && 'action' in form && form.action === 'weekNumbers' ? shownErrorOf(form) : null,
   )
+  const weekViewError = $derived(
+    form && 'action' in form && form.action === 'weekView' ? shownErrorOf(form) : null,
+  )
+  const workDaysError = $derived(
+    form && 'action' in form && form.action === 'workDays' ? shownErrorOf(form) : null,
+  )
+  const leftOutText = $derived.by(() => {
+    const { count, weekend } = data.leftOut
+    if (weekend) return count === 1 ? m.calendar_weekend_events_one() : m.calendar_weekend_events({ count })
+    return count === 1 ? m.calendar_left_out_events_one() : m.calendar_left_out_events({ count })
+  })
   const selectClass = 'border-input bg-background h-8 rounded-md border px-2 text-xs'
   const previousLabel: Record<View, () => string> = {
     day: m.calendar_page_previous_day,
@@ -184,6 +197,17 @@
       </h2>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+      {#if data.view === 'week' && data.workDays.length < 7}
+        <form
+          method="POST"
+          action="?/weekView"
+          use:enhance={() =>
+            async ({ update }) =>
+              update({ reset: false })}
+        >
+          <WeekViewToggle week={data.week} />
+        </form>
+      {/if}
       <form
         method="POST"
         action="?/weekNumbers"
@@ -220,6 +244,7 @@
       </nav>
     </div>
   </div>
+  {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}
   {#if weekNumbersError}<ErrorNotice {...weekNumbersError} class="mt-2 text-[13px]" />{/if}
 
   {#if data.proposals.length > 0}
@@ -244,7 +269,19 @@
 
   <div class="mt-4 grid gap-6 {sidePanelHidden ? '' : 'lg:grid-cols-[minmax(0,1fr)_18rem]'}">
     <div class="min-w-0">
-      {#key `${data.view}:${data.date}`}
+      {#if data.leftOut.count > 0}
+        <form method="POST" action="?/weekView" class="mb-2 flex justify-end" use:enhance>
+          <button
+            type="submit"
+            name="week"
+            value="full"
+            class="rounded px-1 text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            title={m.calendar_full_week_show()}
+            data-testid="calendar-left-out">{leftOutText}</button
+          >
+        </form>
+      {/if}
+      {#key `${data.view}:${data.date}:${data.days.join()}`}
         <CalendarViews
           view={data.view}
           days={data.days}
@@ -306,6 +343,8 @@
       </form>
 
       <ReminderSetting minutes={data.reminderMinutes} error={reminderError} />
+
+      {#if data.canSetWorkDays}<WorkDaysSetting days={data.workDays} error={workDaysError} />{/if}
 
       <SyncSettings
         connections={data.sync.connections}

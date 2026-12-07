@@ -16,11 +16,12 @@
    * until Accept: Accept adds the event and sends the invitation to the people
    * outside the company; Edit opens the event dialog prefilled (its Save
    * accepts); Dismiss closes it. Posts `?/acceptProposal` and
-   * `?/dismissProposal` to the page it is on.
+   * `?/dismissProposal` to the page it is on. A real invitation (its organizer
+   * is set) is accepted without sending anything.
    */
   let {
     proposal,
-    heading = m.calendar_proposal_heading(),
+    heading,
     onedit,
     editHref,
     mailHref,
@@ -42,10 +43,16 @@
   let error = $state<ShownError | null>(null)
 
   const when = $derived(
-    proposal.localStart.slice(0, 10) === proposal.localEnd.slice(0, 10)
+    proposal.allDay
+      ? proposal.localStart === proposal.localEnd
+        ? longDay(proposal.localStart)
+        : `${longDay(proposal.localStart)} – ${longDay(proposal.localEnd)}`
+      : proposal.localStart.slice(0, 10) === proposal.localEnd.slice(0, 10)
       ? `${longDay(proposal.localStart.slice(0, 10))}, ${proposal.localStart.slice(11)} – ${proposal.localEnd.slice(11)}`
       : `${longDay(proposal.localStart.slice(0, 10))}, ${proposal.localStart.slice(11)} – ${longDay(proposal.localEnd.slice(0, 10))}, ${proposal.localEnd.slice(11)}`,
   )
+  /** A real invitation (text/calendar): someone else organises it, so Accept sends nothing. */
+  const invitation = $derived(proposal.organizer)
   const guests = $derived(proposal.attendees.map((g) => g.name ?? g.email))
   const headingId = $derived(`proposal-${proposal.id}`)
 
@@ -81,7 +88,7 @@
   >
     <h3 id={headingId} class="flex items-center gap-2 font-medium">
       <CalendarPlus class="size-4 shrink-0" aria-hidden="true" />
-      {heading}
+      {invitation ? m.calendar_invite_heading() : (heading ?? m.calendar_proposal_heading())}
     </h3>
     <dl class="grid gap-1">
       <div>
@@ -101,8 +108,8 @@
           <dd class="min-w-0 break-all">{proposal.call}</dd>
         </div>{/if}
       <div class="flex gap-1">
-        <dt class="text-muted-foreground">{m.calendar_proposal_with()}</dt>
-        <dd class="min-w-0 break-words">{guests.join(', ')}</dd>
+        <dt class="text-muted-foreground">{invitation ? m.calendar_invite_organizer() : m.calendar_proposal_with()}</dt>
+        <dd class="min-w-0 break-words">{invitation ? (invitation.name ?? invitation.email) : guests.join(', ')}</dd>
       </div>
       {#if mailHref}
         <div class="flex gap-1">
@@ -118,14 +125,18 @@
 
     {#if proposal.state === 'accepted'}
       <p class="text-[13px]" role="status" data-testid="calendar-proposal-accepted">
-        {m.calendar_proposal_accepted({ guests: guests.join(', ') })}
+        {invitation ? m.calendar_invite_accepted() : m.calendar_proposal_accepted({ guests: guests.join(', ') })}
         {#if calendarHref}<a class="underline underline-offset-4" href={calendarHref}
             >{m.calendar_proposal_open()}</a
           >{/if}
       </p>
     {:else}
       <p class="text-[13px] text-muted-foreground">
-        {m.calendar_proposal_pending({ guests: guests.join(', ') })}
+        {invitation
+          ? proposal.replacesEventId
+            ? m.calendar_invite_pending_moved()
+            : m.calendar_invite_pending()
+          : m.calendar_proposal_pending({ guests: guests.join(', ') })}
       </p>
       {#if error}<ErrorNotice
           {...error}

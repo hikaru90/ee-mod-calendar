@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { CalendarError } from './errors'
 import { invitationIcs } from './ics'
 import { extractAppointment } from './mail-extract'
-import { createEvent, deleteEvent, type Actor } from './service'
+import { createEvent, deleteEvent, updateEvent, type Actor } from './service'
 import { localOf, localSpan } from './time'
 
 /**
@@ -93,7 +93,7 @@ async function holderOf(d: ProposalDeps, actor: Actor): Promise<string> {
 }
 
 function dto(row: ProposalRow, ref: ProposalMailRef): ProposalDto {
-  const span = localSpan(row.startsAt, row.endsAt, row.timeZone, false)
+  const span = localSpan(row.startsAt, row.endsAt, row.timeZone, row.allDay)
   return {
     id: row.id,
     state: row.state,
@@ -107,6 +107,10 @@ function dto(row: ProposalRow, ref: ProposalMailRef): ProposalDto {
     call: row.call,
     attendees: row.attendees.map((g) => ({ ...g })),
     eventId: row.eventId,
+    organizer: row.organizer && { ...row.organizer },
+    allDay: row.allDay,
+    rrule: row.rrule,
+    replacesEventId: row.replacesEventId,
     mail: { messageId: ref.message.id, mailboxId: ref.mailbox.id, subject: ref.message.subject, from: { ...ref.message.from } },
   }
 }
@@ -161,6 +165,10 @@ export async function scanMail(d: ScanDeps, job: { userId: string; messageId: st
     state: 'open',
     ...found,
     eventId: null,
+    organizer: null,
+    allDay: false,
+    rrule: null,
+    replacesEventId: null,
     createdAt: at,
     decidedAt: null,
   }
@@ -192,19 +200,27 @@ export async function proposalForMail(d: ProposalDeps, actor: Actor, messageId: 
 // ── deciding ──────────────────────────────────────────────────────────────────
 
 /** The event input a proposal stands for (what Accept creates when nothing was edited). */
-export function proposalEventInput(p: Pick<ProposalRow, 'title' | 'startsAt' | 'endsAt' | 'timeZone' | 'location' | 'call' | 'attendees'>): EventInput {
-  const span = localSpan(p.startsAt, p.endsAt, p.timeZone, false)
+export function proposalEventInput(p: Pick<ProposalRow, 'title' | 'startsAt' | 'endsAt' | 'timeZone' | 'location' | 'call' | 'attendees' | 'allDay' | 'rrule'>): EventInput {
+  const span = localSpan(p.startsAt, p.endsAt, p.timeZone, p.allDay)
   return {
     title: p.title,
-    allDay: false,
+    allDay: p.allDay,
     start: span.start,
     end: span.end,
     timeZone: p.timeZone,
+    rrule: p.rrule,
     // A call's link is where it happens; with a place too, the link goes in the notes.
     location: p.location ?? p.call,
     notes: p.location && p.call ? p.call : null,
     attendees: p.attendees.map((g) => (g.name ? { email: g.email, name: g.name } : { email: g.email })),
   }
+}
+
+/** A moved invitation says nothing about guests the person added to their event. */
+function withoutGuests(input: EventInput): EventInput {
+  const rest = { ...input }
+  delete rest.attendees
+  return rest
 }
 
 const longDay = (wall: string) =>
@@ -234,6 +250,7 @@ export type AcceptResult = { event: EventDto; invited: number }
 /**
  * Accept: the event on the holder's calendar and the invitation to its guests
  * outside the company. `edited` = the event dialog's fields (Edit → Save).
+ * An updated invitation changes the event accepted before instead of adding one.
  * Claimed first, so two accepts never both run; any failure undoes the event
  * and reopens the proposal.
  */
@@ -243,9 +260,16 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
   if (row.state !== 'open' || !(await d.proposals.decide(row.id, 'accepted', now(d)))) {
     throw new CalendarError('invalid', 'This appointment was already accepted or dismissed.')
   }
-  let event: EventDto | null = null
+  let added: string | null = null
   try {
-    event = await createEvent(d.calendar, actor, edited ?? proposalEventInput(row), { source: 'email_proposal', externalId: row.messageId })
+    const input = edited ?? proposalEventInput(row)
+    let event: EventDto
+    if (row.replacesEventId !== null) {
+      event = await updateEvent(d.calendar, actor, row.replacesEventId, edited ?? withoutGuests(input))
+    } else {
+      event = await createEvent(d.calendar, actor, input, { source: 'email_proposal', externalId: row.messageId })
+      added = event.id
+    }
     const guests = event.attendees.filter((a) => a.email !== null).map((a) => ({ name: a.name === a.email ? null : a.name, address: a.email! }))
     if (guests.length > 0) {
       const e = event
@@ -278,7 +302,7 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
     })
     return { event, invited: guests.length }
   } catch (err) {
-    if (event) await deleteEvent(d.calendar, actor, event.id)
+    if (added !== null) await deleteEvent(d.calendar, actor, added)
     await d.proposals.reopen(row.id)
     if (err instanceof InvitationNotSent) {
       throw new CalendarError('upstream', `The invitation couldn’t be sent, so nothing was added: ${err.message}`, { cause: err })

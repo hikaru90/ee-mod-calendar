@@ -1,6 +1,6 @@
 import type { AttendeeRow, CalendarStore, EventRow } from './store'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
-import { calendarAttendees, calendarEvents, calendarPreferences, calendarRemindersSent } from '$lib/server/db/calendar.schema'
+import { calendarAttendees, calendarEvents, calendarPreferences, calendarCompanySettings, calendarRemindersSent } from '$lib/server/db/calendar.schema'
 import type { AppDatabase } from '$lib/server/db/context'
 
 /** CalendarStore over Postgres (company-level tables, migration 0138). */
@@ -127,6 +127,28 @@ export function dbCalendarStore(db: AppDatabase): CalendarStore {
         .insert(calendarPreferences)
         .values({ memberId, showWeekNumbers: on, updatedAt: at })
         .onConflictDoUpdate({ target: calendarPreferences.memberId, set: { showWeekNumbers: on, updatedAt: at } })
+    },
+    async fullWeek(memberId) {
+      const [r] = await db
+        .select({ on: calendarPreferences.fullWeek })
+        .from(calendarPreferences)
+        .where(eq(calendarPreferences.memberId, memberId))
+        .limit(1)
+      return r?.on ?? null
+    },
+    async setFullWeek(memberId, on, at) {
+      await db
+        .insert(calendarPreferences)
+        .values({ memberId, fullWeek: on, updatedAt: at })
+        .onConflictDoUpdate({ target: calendarPreferences.memberId, set: { fullWeek: on, updatedAt: at } })
+    },
+    async workDays() {
+      const [r] = await db.select({ days: calendarCompanySettings.workDays }).from(calendarCompanySettings).limit(1)
+      return r?.days ?? null
+    },
+    async setWorkDays(days, by, at) {
+      const set = { workDays: [...days], updatedBy: by, updatedAt: at }
+      await db.insert(calendarCompanySettings).values(set).onConflictDoUpdate({ target: calendarCompanySettings.id, set })
     },
     async reminderMinutes(memberIds) {
       if (memberIds.length === 0) return new Map()

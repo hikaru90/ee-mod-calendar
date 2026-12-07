@@ -91,7 +91,7 @@ async function fileProposal(s: Awaited<ReturnType<typeof setup>>) {
     location: null,
     call: null,
     attendees: [{ email: 'mara@sender.example', name: 'Mara Voss' }],
-    eventId: null,
+    eventId: null, organizer: null, allDay: false, rrule: null, replacesEventId: null,
     createdAt: new Date('2026-11-12T09:00:00Z'),
     decidedAt: null,
   })
@@ -299,6 +299,8 @@ describe('calendar.* tools: reminders and calls', () => {
       default_visibility: 'busy',
       week_numbers: false,
       reminder_minutes: 10,
+      week_view: 'work',
+      work_days: ['MO', 'TU', 'WE', 'TH', 'FR'],
     })
     expect(await tools['calendar.set_reminder'].handler(brainFor('ana'), { minutes: 30 })).toEqual({
       minutes: 30,
@@ -321,6 +323,19 @@ describe('calendar.* tools: reminders and calls', () => {
     expect(tools['calendar.set_reminder'].activity!({ minutes: null }, undefined)).toBe(
       'Turned calendar reminders off',
     )
+  })
+
+  it('calendar.set_week_view is the person’s own; calendar.set_work_days is the company’s, for admins only', async () => {
+    const { tools } = await setup()
+    const settings = (id: string) => tools['calendar.settings_get'].handler(humanCtx(id), {})
+    expect(await tools['calendar.set_week_view'].handler(brainFor('ana'), { week: 'full' })).toEqual({ week: 'full' })
+    expect(await settings('ana')).toMatchObject({ week_view: 'full' })
+    expect(await settings('ben')).toMatchObject({ week_view: 'work' })
+    expect(tools['calendar.set_work_days'].permission).toEqual({ roles: ['admin'] })
+    await expect(tools['calendar.set_work_days'].handler(humanCtx('ana'), { days: ['MO'] })).rejects.toMatchObject({ code: 'forbidden' })
+    expect(await tools['calendar.set_work_days'].handler(humanCtx('adam'), { days: ['SA', 'TU'] })).toEqual({ days: ['TU', 'SA'] })
+    expect(await settings('ben')).toMatchObject({ work_days: ['TU', 'SA'] })
+    await expect(tools['calendar.set_work_days'].handler(humanCtx('adam'), { days: [] })).rejects.toThrow()
   })
 
   it('calendar.add_call books a call for the event (external: guests get mail); calendar.remove_call takes it off', async () => {

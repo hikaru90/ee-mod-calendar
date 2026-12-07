@@ -4,16 +4,18 @@ import { randomUUID } from 'node:crypto'
 import type { CoreEventType } from '$lib/kernel/event-catalog'
 import type { MemberRole } from '$lib/server/auth/user-role'
 import { CalendarError } from './errors'
-import { expandSeries, formatRrule, isInstanceStart, parseRrule, RecurrenceError, seriesEnd, type Recurrence, type SeriesTiming } from './recurrence'
+import { expandSeries, formatRrule, isInstanceStart, parseRrule, RecurrenceError, seriesEnd, WEEKDAYS, type Recurrence, type SeriesTiming, type Weekday } from './recurrence'
 import { dayStart, isTimeZone, localSpan, parseDay, parseWall, wallToInstant } from './time'
 import {
   ATTENDEE_ROLES,
   CALENDAR_LIMITS,
   callJoinPath,
   DEFAULT_VISIBILITY,
+  DEFAULT_WORK_DAYS,
   EVENT_STATUSES,
   LIMITED_TITLE,
   VISIBILITIES,
+  WEEK_VIEWS,
   type AttendeeDto,
   type AttendeeRole,
   type BusyBlockDto,
@@ -23,6 +25,7 @@ import {
   type FreeBusyDto,
   type OccurrenceDto,
   type Visibility,
+  type WeekView,
 } from './types'
 
 /**
@@ -472,6 +475,42 @@ export async function setShowWeekNumbers(d: CalendarDeps, actor: Actor, raw: unk
   await d.store.setWeekNumbers(personOf(v), on, now(d))
   await d.audit({ type: 'calendar.week_numbers_set', principalId: v.principalId, payload: { on } })
   return on
+}
+
+/** Which days a member's week shows: the company's work days until they switch to the full week. */
+export async function weekView(d: CalendarDeps, actor: Actor): Promise<WeekView> {
+  const me = personOf(await viewerOf(d, actor))
+  return (await d.store.fullWeek(me)) === true ? 'full' : 'work'
+}
+
+export async function setWeekView(d: CalendarDeps, actor: Actor, raw: unknown): Promise<WeekView> {
+  const week = oneOf(raw, WEEK_VIEWS, 'The week view')
+  const v = await viewerOf(d, actor)
+  await d.store.setFullWeek(personOf(v), week === 'full', now(d))
+  await d.audit({ type: 'calendar.week_view_set', principalId: v.principalId, payload: { week } })
+  return week
+}
+
+/** The company's work days, Monday first. */
+export async function workDays(d: CalendarDeps): Promise<Weekday[]> {
+  return (await d.store.workDays()) ?? [...DEFAULT_WORK_DAYS]
+}
+
+/** Whether this person sets the company's calendar settings: its owner and admins. */
+export async function canSetWorkDays(d: CalendarDeps, actor: Actor): Promise<boolean> {
+  const role = actor.kind === 'user' ? await d.roleOf(actor.userId) : null
+  return role === 'owner' || role === 'admin'
+}
+
+export async function setWorkDays(d: CalendarDeps, actor: Actor, raw: unknown): Promise<Weekday[]> {
+  const v = await viewerOf(d, actor)
+  if (!(await canSetWorkDays(d, actor))) throw new CalendarError('forbidden', 'Only the owner and admins set the company’s work days.')
+  if (!Array.isArray(raw) || raw.length === 0) throw invalid('Choose at least one work day.')
+  const chosen = new Set(raw.map((day) => oneOf(day, WEEKDAYS, 'A work day')))
+  const days = WEEKDAYS.filter((day) => chosen.has(day))
+  await d.store.setWorkDays(days, v.principalId, now(d))
+  await d.audit({ type: 'calendar.work_days_set', principalId: v.principalId, payload: { days } })
+  return days
 }
 
 // ── writes ────────────────────────────────────────────────────────────────────

@@ -172,10 +172,11 @@ export function editDraft(occ: OccurrenceDto): EventDraft {
  */
 export function proposalDraft(p: ProposalDto, visibility: Visibility): EventDraft {
   return {
-    ...newDraft({ day: p.localStart.slice(0, 10), time: p.localStart.slice(11), timeZone: p.timeZone, visibility }),
+    ...newDraft({ day: p.localStart.slice(0, 10), time: p.allDay ? null : p.localStart.slice(11), timeZone: p.timeZone, visibility }),
+    ...parts({ start: p.localStart, end: p.localEnd }, p.allDay),
     title: p.title,
-    endDay: p.localEnd.slice(0, 10),
-    endTime: p.localEnd.slice(11),
+    allDay: p.allDay,
+    repeat: repeatFromRrule(p.rrule),
     location: p.location ?? p.call ?? '',
     notes: p.location && p.call ? p.call : '',
     externalGuests: p.attendees.map((g) => ({ email: g.email, name: g.name })),

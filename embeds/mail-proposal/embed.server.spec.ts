@@ -56,6 +56,10 @@ beforeEach(async () => {
     call: null,
     attendees: [{ email: 'mara@sender.example', name: 'Mara Voss' }],
     eventId: null,
+    organizer: null,
+    allDay: false,
+    rrule: null,
+    replacesEventId: null,
     createdAt: new Date('2026-11-12T09:01:00Z'),
     decidedAt: null,
   })

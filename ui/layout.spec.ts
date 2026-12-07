@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayItems, isoWeek, parseView, placeTimed, shiftDate, stepWeek, viewDays, viewHeading, weekPages, weekStart } from './layout'
+import { dayItems, daysOn, isoWeek, leftOut, parseView, placeTimed, shiftDate, stepWeek, viewDays, viewHeading, weekPages, weekStart } from './layout'
 
 const ev = (start: string, end: string, allDay = false) => ({ start, end, allDay })
 
@@ -28,6 +28,29 @@ describe('views', () => {
     expect(viewHeading('week', '2026-11-18')).toBe('16 – 22 November 2026')
     expect(viewHeading('week', '2026-11-30')).toBe('30 November – 6 December 2026')
     expect(viewHeading('month', '2026-11-18')).toBe('November 2026')
+  })
+})
+
+describe('the work week', () => {
+  const week = viewDays('week', '2026-11-18')
+  const work = daysOn(week, ['MO', 'TU', 'WE', 'TH', 'FR'])
+
+  it('shows the work days of the week, named from first to last', () => {
+    expect(work).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20'])
+    expect(viewHeading('week', '2026-11-18', work)).toBe('16 – 20 November 2026')
+    expect(daysOn(week, ['TU', 'SA'])).toEqual(['2026-11-17', '2026-11-21'])
+    expect(weekPages(work.length, 3)).toEqual([0, 2])
+  })
+
+  it('counts the events on none of the shown days', () => {
+    const friday = ev('2026-11-20T09:00:00.000Z', '2026-11-20T10:00:00.000Z')
+    const overnight = ev('2026-11-20T20:00:00.000Z', '2026-11-21T08:00:00.000Z')
+    const saturday = ev('2026-11-21T09:00:00.000Z', '2026-11-21T10:00:00.000Z')
+    const weekend = ev('2026-11-20T23:00:00.000Z', '2026-11-22T23:00:00.000Z', true)
+    const items = [friday, overnight, saturday, weekend]
+    expect(leftOut(items, week, work, 'Europe/Berlin')).toEqual({ count: 2, weekend: true })
+    expect(leftOut(items, week, week, 'Europe/Berlin')).toEqual({ count: 0, weekend: false })
+    expect(leftOut(items, week, daysOn(week, ['SA', 'SU']), 'Europe/Berlin')).toEqual({ count: 1, weekend: false })
   })
 })
 

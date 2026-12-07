@@ -8,6 +8,7 @@ import { addCall, inviteToCall, removeCall } from './event-calls'
 import { EVENT_PARSE_LIMITS, liveEventDecide, parseEventText, type EventDecide } from './event-parse'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
+import { WEEKDAYS } from './recurrence'
 import { reminderMinutes, setReminderMinutes } from './reminders'
 import {
   createEvent,
@@ -16,14 +17,18 @@ import {
   freeBusy,
   listCalendar,
   setDefaultVisibility,
+  setWeekView,
+  setWorkDays,
   showWeekNumbers,
   updateEvent,
+  weekView,
+  workDays,
   type Actor,
   type CalendarDeps,
   type EventInput,
 } from './service'
 import { createCalendarSyncTools } from './sync/tools'
-import { CALENDAR_LIMITS, REMINDER_CHOICES, VISIBILITIES } from './types'
+import { CALENDAR_LIMITS, REMINDER_CHOICES, VISIBILITIES, WEEK_VIEWS } from './types'
 
 /**
  * calendar.* kernel tools: the agent's view of calendars and its hands in the
@@ -79,6 +84,9 @@ const parseInput = z
     time_zone: z.string().min(1).describe('IANA zone the words are meant in, e.g. Europe/Berlin (the person\'s own)'),
   })
   .strict()
+
+const weekViewInput = z.object({ week: z.enum(WEEK_VIEWS).describe('work = the company’s work days, full = all seven days') }).strict()
+const workDaysInput = z.object({ days: z.array(z.enum(WEEKDAYS)).min(1).max(7).describe('the days the company works, e.g. ["MO","TU","WE","TH","FR"]') }).strict()
 
 const DEFAULT_DAYS = 7
 const instant = z.string().min(1).describe('ISO date-time, e.g. 2026-11-16T00:00:00Z')
@@ -398,7 +406,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.settings_get',
       module: CALENDAR_MODULE_ID,
       summary:
-        'The calendar settings of the person you work for: the default visibility of new events, whether week numbers show, and how many minutes before an event their phone is reminded (null = no reminders).',
+        'The calendar settings of the person you work for: the default visibility of new events, whether week numbers show, how many minutes before an event their phone is reminded (null = no reminders), and whether their week shows the work days or all seven days (week_view: work or full); plus the company’s work days (work_days).',
       auditClass: 'read',
       inputSchema: emptyInput,
       permission: { roles: ['admin', 'member', 'agent'] },
@@ -409,6 +417,8 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           default_visibility: await defaultVisibility(d, actor),
           week_numbers: await showWeekNumbers(d, actor),
           reminder_minutes: await reminderMinutes(d, actor),
+          week_view: await weekView(d, actor),
+          work_days: await workDays(d),
         }
       },
     },
@@ -578,6 +588,28 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           visibilityInput.parse(input).visibility,
         ),
       }),
+    },
+    {
+      name: 'calendar.set_week_view',
+      module: CALENDAR_MODULE_ID,
+      summary: 'Which days the person’s week view shows: work (the company’s work days, the default) or full (all seven days). Remembered for them.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: (input: { week?: string }) => (input.week === 'full' ? 'Showed the full week in the calendar' : 'Showed the work week in the calendar'),
+      inputSchema: weekViewInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => ({ week: await setWeekView(await deps(), await actorOf(ctx), weekViewInput.parse(input).week) }),
+    },
+    {
+      name: 'calendar.set_work_days',
+      module: CALENDAR_MODULE_ID,
+      summary: 'The days the company works (owner and admins only): what everyone’s week view shows until they switch to the full week. Monday to Friday until set.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: (input: { days?: string[] }) => `Set the company’s work days to ${(input.days ?? []).join(', ')}`.trim(),
+      inputSchema: workDaysInput,
+      permission: { roles: ['admin'] },
+      handler: async (ctx, input) => ({ days: await setWorkDays(await deps(), await actorOf(ctx), workDaysInput.parse(input).days) }),
     },
     {
       name: 'calendar.set_reminder',
