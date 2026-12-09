@@ -149,7 +149,8 @@ describe('/m/calendar', () => {
       defaultVisibility: 'busy',
     })
     expect(out.days).toHaveLength(5)
-    expect(out.occurrences.map((o) => o.title)).toEqual(['Planning'])
+    // A colleague's busy event shows as "Busy" only (Show colleagues' events, on by default).
+    expect(out.occurrences.map((o) => o.title)).toEqual(['Planning', 'Busy'])
     expect(out.members.map((m) => m.id)).toEqual(['olga', 'adam', 'ben'])
     expect(out.timeZones).toContain('Europe/Berlin')
     expect(out.availability).toEqual({ selected: [], days: [...out.days, '2026-11-21', '2026-11-22'], people: [] })

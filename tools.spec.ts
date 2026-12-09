@@ -247,7 +247,8 @@ describe('calendar.* tools', () => {
       from: '2026-11-16T00:00:00Z',
       to: '2026-11-17T00:00:00Z',
     })) as ListOut
-    expect(ana.occurrences.map((o) => o.title)).toEqual(['Doctor'])
+    // A colleague's busy event shows as "Busy" only (Show colleagues' events, on by default; cerberus d08fe8dc).
+    expect(ana.occurrences.map((o) => o.title)).toEqual(['Doctor', 'Busy'])
   })
 
   it('an agent key that belongs to a person is that person', async () => {
