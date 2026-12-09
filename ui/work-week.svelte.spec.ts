@@ -5,14 +5,17 @@ import WeekViewToggle from './week-view-toggle.svelte'
 import WorkDaysSetting from './work-days-setting.svelte'
 
 describe('the work week settings', () => {
-  it('the switch posts the other view', async () => {
+  it('“Work week | Full week” sits side by side: each posts its own view, the shown one pressed', async () => {
     const r = render(WeekViewToggle, { week: 'work' })
-    const toggle = page.getByRole('switch', { name: 'Show all seven days' })
-    await expect.element(toggle).toHaveAttribute('aria-checked', 'false')
-    await expect.element(toggle).toHaveValue('full')
+    const work = page.getByRole('button', { name: 'Work week' })
+    const full = page.getByRole('button', { name: 'Full week' })
+    await expect.element(work).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(full).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(work).toHaveValue('work')
+    await expect.element(full).toHaveValue('full')
     await r.rerender({ week: 'full' })
-    await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
-    await expect.element(toggle).toHaveValue('work')
+    await expect.element(full).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(work).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('an admin ticks the work days', async () => {

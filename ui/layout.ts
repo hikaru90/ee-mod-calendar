@@ -158,11 +158,13 @@ export function weekPages(length: number, visible: number): number[] {
   return [...new Set(pages)]
 }
 
-/** The page a week opens on: the one with today, else the first. */
-export function weekStart(days: readonly string[], today: string, visible: number): number {
-  const i = days.indexOf(today)
-  if (i < 0) return 0
-  return weekPages(days.length, visible).findLast((p) => p <= i) ?? 0
+/**
+ * The page a week opens on: always its first day — Monday, or the first work
+ * day — whatever day today is (wish 7f900620: opening on today's page hid the
+ * days before it). Paging forward reaches the rest.
+ */
+export function weekStart(length: number, visible: number): number {
+  return weekPages(length, visible)[0] ?? 0
 }
 
 /** The next or previous page of a week; past its ends, the next or previous week. */

@@ -90,13 +90,11 @@ describe('paging a week on a phone (fewer days side by side)', () => {
     expect(weekPages(7, 7)).toEqual([0])
   })
 
-  it('opens on the page with today, else on Monday', () => {
-    const days = viewDays('week', '2026-11-18')
-    expect(weekStart(days, '2026-11-18', 3)).toBe(0)
-    expect(weekStart(days, '2026-11-19', 3)).toBe(3)
-    expect(weekStart(days, '2026-11-22', 3)).toBe(4)
-    expect(weekStart(days, '2026-12-01', 3)).toBe(0)
-    expect(weekStart(days, '2026-11-22', 7)).toBe(0)
+  it('always opens on the week’s first day, whatever day today is — paging forward reaches the rest', () => {
+    expect(weekStart(7, 3)).toBe(0)
+    expect(weekStart(5, 3)).toBe(0)
+    expect(weekStart(7, 7)).toBe(0)
+    expect(stepWeek(weekStart(5, 3), 5, 3, 1)).toEqual({ offset: 2 })
   })
 
   it('steps through the week, then hands over to the next or previous week', () => {

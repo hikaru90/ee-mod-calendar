@@ -1,36 +1,29 @@
 <script lang="ts">
-  import type { WeekView } from '../types'
+  import { WEEK_VIEWS, type WeekView } from '../types'
   import { m } from '$lib/paraglide/messages.js'
   /**
-   * The week view's "Full week" switch: the company's work days, or all seven
-   * days. It sits in the page's form: a click posts the other one
-   * (`week=work|full`), remembered for the person (calendar.set_week_view).
+   * The week view's "Work week | Full week" choice (wishes 50af80bb,
+   * 7f900620): two segments next to the Day/Week/Month switch, so the weekend
+   * is one obvious click away. It sits in the page's form: a segment posts
+   * its value (`week=work|full`), remembered for the person
+   * (calendar.set_week_view).
    */
   let { week }: { week: WeekView } = $props()
-  const on = $derived(week === 'full')
+  const LABELS: Record<WeekView, () => string> = { work: m.calendar_work_week, full: m.calendar_full_week }
 </script>
 
-<button
-  type="submit"
-  role="switch"
-  aria-checked={on}
-  aria-label={m.calendar_full_week_show()}
-  name="week"
-  value={on ? 'work' : 'full'}
-  class="inline-flex h-8 items-center gap-2 rounded-md border border-border px-2.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-  data-testid="calendar-full-week"
->
-  <span
-    class="relative inline-block h-4 w-7 shrink-0 rounded-full border border-border transition-colors {on
-      ? 'bg-primary'
-      : 'bg-muted'}"
-    aria-hidden="true"
-  >
-    <span
-      class="absolute top-0.5 size-3 rounded-full bg-background shadow-sm transition-[left] {on
-        ? 'left-3.5'
-        : 'left-0.5'}"
-    ></span>
-  </span>
-  <span>{m.calendar_full_week()}</span>
-</button>
+<div class="flex rounded-md border border-border p-0.5" role="group" aria-label={m.calendar_week_days_nav()} data-testid="calendar-full-week">
+  {#each WEEK_VIEWS as w (w)}
+    <button
+      type="submit"
+      name="week"
+      value={w}
+      aria-pressed={week === w}
+      class="rounded px-3 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {week === w
+        ? 'bg-muted font-medium text-foreground'
+        : 'text-muted-foreground hover:text-foreground'}"
+      title={w === 'full' ? m.calendar_full_week_show() : undefined}
+      data-testid="calendar-week-{w}">{LABELS[w]()}</button
+    >
+  {/each}
+</div>
