@@ -34,8 +34,9 @@ import {
  * - every member has their own calendar; the owner of an event and its
  *   member guests see it in full; only its owner changes or deletes it;
  * - everyone else sees, per event: the title + time (company), "Busy" + time
- *   (busy) or "Out of office" + time (private) — and only as availability
- *   (freeBusy); they never find the event itself;
+ *   (busy) or "Out of office" + time (private) — as availability
+ *   (freeBusy), and company/busy ones read-only in their own calendar
+ *   (listCalendar, "Show colleagues' events"); they never find the event itself;
  * - the company owner and admins get no extra view of anyone's events;
  * - the agent sees what the person it works for sees (tools.ts makes it that
  *   person); on its own it has no calendar and sees availability like a
@@ -364,15 +365,25 @@ export function occurrences(rows: readonly EventRow[], window: { from: Date; to:
  * The person's own calendar in [from, to): their events and the ones they are
  * a member guest of, in full, one entry per occurrence (cancelled ones left
  * out). Owner/admin rights add nothing.
+ *
+ * With "Show colleagues' events" on (the default, cerberus d08fe8dc), the
+ * events colleagues own are added read-only, exactly as colleagues may see
+ * them: a company event with its title and time, a busy one as "Busy" and its
+ * time, a private one not at all — never notes, place or guests (`event`
+ * null). An event the person is a guest of already shows in full, once.
  */
 export async function listCalendar(d: CalendarDeps, actor: Actor, rawRange: { from?: unknown; to?: unknown }): Promise<OccurrenceDto[]> {
   const window = parseRange(rawRange)
   const v = await viewerOf(d, actor)
   const me = personOf(v)
-  const rows = await d.store.inRange([me], window.from, window.to)
-  const [guests, members] = await Promise.all([guestsByEvent(d, rows), membersById(d)])
+  const [rows, members, withColleagues] = await Promise.all([
+    d.store.inRange([me], window.from, window.to),
+    membersById(d),
+    showColleagues(d, actor),
+  ])
+  const guests = await guestsByEvent(d, rows)
   const series = new Map(rows.map((r) => [r.id, r]))
-  return occurrences(rows, window)
+  const own: OccurrenceDto[] = occurrences(rows, window)
     .filter((o) => o.row.status !== 'cancelled')
     .map((o) => {
       const content = o.row
@@ -392,6 +403,32 @@ export async function listCalendar(d: CalendarDeps, actor: Actor, rawRange: { fr
         event,
       }
     })
+  if (!withColleagues) return own
+  const colleagues = [...members.keys()].filter((id) => id !== me)
+  if (colleagues.length === 0) return own
+  const mine = new Set(rows.map(seriesKey))
+  const theirs = (await d.store.inRange(colleagues, window.from, window.to)).filter((r) => r.ownerId !== me && !mine.has(seriesKey(r)))
+  const theirSeries = new Map(theirs.map((r) => [r.id, r]))
+  const shared: OccurrenceDto[] = occurrences(theirs, window)
+    .filter((o) => o.row.status !== 'cancelled' && o.row.visibility !== 'private')
+    .map((o) => {
+      const content = o.row
+      const { rrule } = theirSeries.get(seriesKey(content)) ?? content
+      return {
+        key: `${content.id}:${o.start.getTime()}`,
+        start: o.start.toISOString(),
+        end: o.end.toISOString(),
+        allDay: content.allDay,
+        ownerId: content.ownerId,
+        ownerName: nameOf(members, content.ownerId),
+        view: content.visibility,
+        title: limitedTitle(content.visibility, content.title),
+        status: content.status,
+        occurrenceStart: rrule !== null || content.recurrenceId !== null ? o.occurrenceStart!.toISOString() : null,
+        event: null,
+      }
+    })
+  return [...own, ...shared].sort((a, b) => a.start.localeCompare(b.start) || a.key.localeCompare(b.key))
 }
 
 export async function getEvent(d: CalendarDeps, actor: Actor, rawId: unknown): Promise<EventDto> {
@@ -489,6 +526,21 @@ export async function setWeekView(d: CalendarDeps, actor: Actor, raw: unknown): 
   await d.store.setFullWeek(personOf(v), week === 'full', now(d))
   await d.audit({ type: 'calendar.week_view_set', principalId: v.principalId, payload: { week } })
   return week
+}
+
+/** Whether a member's calendar shows colleagues' events read-only: on until they turn it off. */
+export async function showColleagues(d: CalendarDeps, actor: Actor): Promise<boolean> {
+  const me = personOf(await viewerOf(d, actor))
+  return (await d.store.showColleagues(me)) ?? true
+}
+
+/** `raw` is the switch's value: "on" or "off". */
+export async function setShowColleagues(d: CalendarDeps, actor: Actor, raw: unknown): Promise<boolean> {
+  const on = oneOf(raw, ['on', 'off'] as const, "Show colleagues' events") === 'on'
+  const v = await viewerOf(d, actor)
+  await d.store.setShowColleagues(personOf(v), on, now(d))
+  await d.audit({ type: 'calendar.show_colleagues_set', principalId: v.principalId, payload: { on } })
+  return on
 }
 
 /** The company's work days, Monday first. */

@@ -142,6 +142,20 @@ export function dbCalendarStore(db: AppDatabase): CalendarStore {
         .values({ memberId, fullWeek: on, updatedAt: at })
         .onConflictDoUpdate({ target: calendarPreferences.memberId, set: { fullWeek: on, updatedAt: at } })
     },
+    async showColleagues(memberId) {
+      const [r] = await db
+        .select({ on: calendarPreferences.showColleagues })
+        .from(calendarPreferences)
+        .where(eq(calendarPreferences.memberId, memberId))
+        .limit(1)
+      return r?.on ?? null
+    },
+    async setShowColleagues(memberId, on, at) {
+      await db
+        .insert(calendarPreferences)
+        .values({ memberId, showColleagues: on, updatedAt: at })
+        .onConflictDoUpdate({ target: calendarPreferences.memberId, set: { showColleagues: on, updatedAt: at } })
+    },
     async workDays() {
       const [r] = await db.select({ days: calendarCompanySettings.workDays }).from(calendarCompanySettings).limit(1)
       return r?.days ?? null

@@ -141,7 +141,7 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
       ['2026-11-30T09:00:00.000Z', 'Standup'],
     ])
     // Ben is a guest: the private event is on his calendar in full.
-    expect((await listCalendar(d, asBen, NOV)).map((o) => [o.title, o.event?.id, o.event?.canEdit])).toEqual([['Offsite plan', meeting.id, false]])
+    expect((await listCalendar(d, asBen, NOV)).filter((o) => o.view === 'full').map((o) => [o.title, o.event?.id, o.event?.canEdit])).toEqual([['Offsite plan', meeting.id, false]])
     // A range holding only the moved instance's original Monday is empty for Ana.
     expect(await listCalendar(d, asAna, { from: '2026-11-09T00:00:00Z', to: '2026-11-10T00:00:00Z' })).toEqual([])
     const [a, b] = await freeBusy(d, asBen, { memberIds: [ana, ben], from: '2026-11-18T00:00:00Z', to: '2026-11-19T00:00:00Z' })
@@ -175,6 +175,10 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
     const store = dbCalendarStore(db)
     expect(await store.fullWeek(`${ana}-week`)).toBeNull()
     await store.setFullWeek(ana, true, new Date())
+    expect(await store.fullWeek(ana)).toBe(true)
+    expect(await store.showColleagues(`${ana}-colleagues`)).toBeNull()
+    await store.setShowColleagues(ana, false, new Date())
+    expect(await store.showColleagues(ana)).toBe(false)
     expect(await store.fullWeek(ana)).toBe(true)
     const before = await store.workDays()
     await store.setWorkDays(['TU', 'SA'], ana, new Date())

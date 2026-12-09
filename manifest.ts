@@ -11,6 +11,7 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.dismiss_proposal',
   'calendar.set_default_visibility',
   'calendar.set_week_view',
+  'calendar.set_show_colleagues',
   'calendar.set_work_days',
   'calendar.set_reminder',
   'calendar.add_call',

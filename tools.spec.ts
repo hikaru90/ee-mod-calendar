@@ -300,6 +300,7 @@ describe('calendar.* tools: reminders and calls', () => {
       week_numbers: false,
       reminder_minutes: 10,
       week_view: 'work',
+      show_colleagues: true,
       work_days: ['MO', 'TU', 'WE', 'TH', 'FR'],
     })
     expect(await tools['calendar.set_reminder'].handler(brainFor('ana'), { minutes: 30 })).toEqual({
@@ -336,6 +337,18 @@ describe('calendar.* tools: reminders and calls', () => {
     expect(await tools['calendar.set_work_days'].handler(humanCtx('adam'), { days: ['SA', 'TU'] })).toEqual({ days: ['TU', 'SA'] })
     expect(await settings('ben')).toMatchObject({ work_days: ['TU', 'SA'] })
     await expect(tools['calendar.set_work_days'].handler(humanCtx('adam'), { days: [] })).rejects.toThrow()
+  })
+
+  it('calendar.set_show_colleagues is the person’s own; calendar.list follows it', async () => {
+    const { tools } = await setup()
+    const list = async (id: string) =>
+      ((await tools['calendar.list'].handler(humanCtx(id), { from: '2026-11-16T00:00:00Z', to: '2026-11-17T00:00:00Z' })) as { occurrences: Array<{ title: string; view: string }> }).occurrences
+    // Ben's lunch is busy: Ana sees "Busy", never its title; her own private Doctor stays hers alone.
+    expect((await list('ana')).map((o) => [o.title, o.view])).toEqual([['Doctor', 'full'], ['Busy', 'busy']])
+    expect((await list('ben')).map((o) => [o.title, o.view])).toEqual([['Lunch with Mara', 'full']])
+    expect(await tools['calendar.set_show_colleagues'].handler(brainFor('ana'), { on: false })).toEqual({ show_colleagues: false })
+    expect(await tools['calendar.settings_get'].handler(humanCtx('ana'), {})).toMatchObject({ show_colleagues: false })
+    expect((await list('ana')).map((o) => o.title)).toEqual(['Doctor'])
   })
 
   it('calendar.add_call books a call for the event (external: guests get mail); calendar.remove_call takes it off', async () => {

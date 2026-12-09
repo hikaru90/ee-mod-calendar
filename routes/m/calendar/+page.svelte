@@ -36,6 +36,7 @@
   import SyncSettings from '../../../ui/sync-settings.svelte'
   import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
   import WeekViewToggle from '../../../ui/week-view-toggle.svelte'
+  import ShowColleaguesToggle from '../../../ui/show-colleagues-toggle.svelte'
   import WorkDaysSetting from '../../../ui/work-days-setting.svelte'
 
   /**
@@ -74,7 +75,10 @@
     opened += 1
     dialogOpen = true
   }
-  const onopen = (o: OccurrenceDto) => show(editDraft(o))
+  /** A colleague's event (read-only, view company/busy) has nothing to open. */
+  const onopen = (o: OccurrenceDto) => {
+    if (o.view === 'full') show(editDraft(o))
+  }
   const inbox = resolve('/m/email/inbox')
   /** The mail in Email › Inbox (its ?box= and ?m=, as the inbox reads them). */
   const mailHrefOf = (mail: { mailboxId: string; messageId: string }): string =>
@@ -129,6 +133,9 @@
   )
   const weekNumbersError = $derived(
     form && 'action' in form && form.action === 'weekNumbers' ? shownErrorOf(form) : null,
+  )
+  const showColleaguesError = $derived(
+    form && 'action' in form && form.action === 'showColleagues' ? shownErrorOf(form) : null,
   )
   const weekViewError = $derived(
     form && 'action' in form && form.action === 'weekView' ? shownErrorOf(form) : null,
@@ -197,17 +204,15 @@
       </h2>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {#if data.view === 'week' && data.workDays.length < 7}
-        <form
-          method="POST"
-          action="?/weekView"
-          use:enhance={() =>
-            async ({ update }) =>
-              update({ reset: false })}
-        >
-          <WeekViewToggle week={data.week} />
-        </form>
-      {/if}
+      <form
+        method="POST"
+        action="?/showColleagues"
+        use:enhance={() =>
+          async ({ update }) =>
+            update({ reset: false })}
+      >
+        <ShowColleaguesToggle on={data.showColleagues} />
+      </form>
       <form
         method="POST"
         action="?/weekNumbers"
@@ -242,8 +247,21 @@
           >
         {/each}
       </nav>
+      {#if data.view === 'week' && data.workDays.length < 7}
+        <!-- Wishes 50af80bb / 7f900620: the weekend one obvious click away, beside the view switch. -->
+        <form
+          method="POST"
+          action="?/weekView"
+          use:enhance={() =>
+            async ({ update }) =>
+              update({ reset: false })}
+        >
+          <WeekViewToggle week={data.week} />
+        </form>
+      {/if}
     </div>
   </div>
+  {#if showColleaguesError}<ErrorNotice {...showColleaguesError} class="mt-2 text-[13px]" />{/if}
   {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}
   {#if weekNumbersError}<ErrorNotice {...weekNumbersError} class="mt-2 text-[13px]" />{/if}
 

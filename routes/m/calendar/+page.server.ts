@@ -27,7 +27,9 @@ import {
   freeBusy,
   listCalendar,
   setDefaultVisibility,
+  setShowColleagues,
   setShowWeekNumbers,
+  showColleagues,
   setWeekView,
   setWorkDays,
   showWeekNumbers,
@@ -96,7 +98,7 @@ export const load = (async ({ locals, url }) => {
     const selected = [...new Set(url.searchParams.getAll('with'))]
     const sync = await liveSyncDeps()
     const { listConnections, providerStatus } = await import('../../../sync/connections')
-    const [connections, proposals, occurrences, members, visibility, weekNumbers, reminder, week, companyDays, adminDays, people] = await Promise.all([
+    const [connections, proposals, occurrences, members, visibility, weekNumbers, reminder, week, companyDays, adminDays, colleagues, people] = await Promise.all([
       listConnections(sync, actor.userId),
       openProposals(await liveProposalDeps(), actor),
       listCalendar(d, actor, { from: range.from.toISOString(), to: range.to.toISOString() }),
@@ -107,6 +109,7 @@ export const load = (async ({ locals, url }) => {
       weekView(d, actor),
       workDays(d),
       canSetWorkDays(d, actor),
+      showColleagues(d, actor),
       selected.length === 0
         ? Promise.resolve([])
         : freeBusy(d, actor, {
@@ -134,6 +137,7 @@ export const load = (async ({ locals, url }) => {
         .map((m) => ({ id: m.id, name: m.name || m.email })),
       defaultVisibility: visibility,
       weekNumbers,
+      showColleagues: colleagues,
       reminderMinutes: reminder,
       // Google / Microsoft sync (K5/K6): calendar.connections_list.
       sync: { connections, providers: await providerStatus(sync), connected: url.searchParams.get('connected') },
@@ -333,6 +337,15 @@ export const actions = {
     return calendarAction('workDays', 'Saving the company’s work days', async () => {
       await setWorkDays(await liveCalendarDeps(), actor, form.getAll('day'))
       return { action: 'workDays' as const, ok: true }
+    })
+  },
+  /** The "Colleagues' events" switch (cerberus d08fe8dc): on or off. */
+  showColleagues: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('showColleagues', 'Switching colleagues’ events in the calendar', async () => {
+      await setShowColleagues(await liveCalendarDeps(), actor, text(form, 'showColleagues'))
+      return { action: 'showColleagues' as const, ok: true }
     })
   },
   /** The "Week numbers" switch by the view picker (Contribute 9ae58a4e): on or off. */

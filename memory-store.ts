@@ -13,6 +13,7 @@ export function memoryCalendarStore(): CalendarStore & {
   const prefs = new Map<string, Visibility>()
   const weekNumbers = new Map<string, boolean>()
   const fullWeek = new Map<string, boolean>()
+  const showColleagues = new Map<string, boolean>()
   let workDays: Weekday[] | null = null
   const reminderLeads = new Map<string, number | null>()
   const claimed = new Map<string, ReminderKey>()
@@ -96,6 +97,12 @@ export function memoryCalendarStore(): CalendarStore & {
     },
     async setFullWeek(memberId, on) {
       fullWeek.set(memberId, on)
+    },
+    async showColleagues(memberId) {
+      return showColleagues.get(memberId) ?? null
+    },
+    async setShowColleagues(memberId, on) {
+      showColleagues.set(memberId, on)
     },
     async workDays() {
       return workDays && [...workDays]

@@ -95,7 +95,7 @@
     const phone = window.matchMedia('(max-width: 639px)')
     const fit = () => {
       visible = phone.matches ? Math.min(PHONE_DAYS, days.length) : days.length
-      offset = weekStart(days, today, visible)
+      offset = weekStart(days.length, visible)
     }
     fit()
     phone.addEventListener('change', fit)
@@ -164,12 +164,28 @@
 
   const time = (iso: string) => localOf(iso, timeZone).time
   const span = (o: OccurrenceDto) => (o.allDay ? m.calendar_all_day() : `${time(o.start)} – ${time(o.end)}`)
-  const label = (o: OccurrenceDto) => (o.status === 'tentative' ? m.calendar_views_tentative({ title: o.title }) : o.title)
+  /** A colleague's event (shown read-only, cerberus d08fe8dc): their name, then the title, or "Busy" for a busy one. */
+  const colleague = (o: OccurrenceDto) => o.view !== 'full'
+  const shownTitle = (o: OccurrenceDto) =>
+    colleague(o) ? m.calendar_views_colleague({ name: o.ownerName, title: o.view === 'busy' ? m.calendar_busy() : o.title }) : o.title
+  const label = (o: OccurrenceDto) => (o.status === 'tentative' ? m.calendar_views_tentative({ title: shownTitle(o) }) : shownTitle(o))
+  /** Only the person's own events and invitations open; a colleague's has nothing more to show. */
+  const open = (o: OccurrenceDto) => {
+    if (!colleague(o)) onopen(o)
+  }
+  /** Each colleague keeps one colour (from their id), so whose time it is reads at a glance. */
+  const hueOf = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
   const chip =
     'block w-full truncate rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
   const tone = (o: OccurrenceDto) =>
-    o.event?.canEdit === false ? 'border border-primary/40 bg-background text-foreground' : 'bg-primary/15 text-foreground hover:bg-primary/25'
+    colleague(o)
+      ? 'cursor-default border border-dashed border-border border-l-4 bg-muted/40 text-muted-foreground opacity-80'
+      : o.event?.canEdit === false
+        ? 'border border-primary/40 bg-background text-foreground'
+        : 'bg-primary/15 text-foreground hover:bg-primary/25'
+  /** The colleague's colour on the left edge (inline: one hue per person). */
+  const accent = (o: OccurrenceDto) => (colleague(o) ? `border-left-color: hsl(${hueOf(o.ownerId)} 55% 55%);` : '')
   const eventBox = 'absolute overflow-hidden rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
   const pageButton = 'grid size-6 place-items-center rounded-full text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
 </script>
@@ -182,7 +198,7 @@
       {#if items.allDay.length > 0}
         <ul class="mb-2 grid gap-1" aria-label={m.calendar_all_day()}>
           {#each items.allDay as o (o.key)}
-            <li><button type="button" class="{chip} {tone(o)}" onclick={() => onopen(o)}>{label(o)} · {m.calendar_all_day()}</button></li>
+            <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} onclick={() => open(o)}>{label(o)} · {m.calendar_all_day()}</button></li>
           {/each}
         </ul>
       {/if}
@@ -201,9 +217,9 @@
             <button
               type="button"
               class="{eventBox} {tone(p.item)}"
-              style="top: {(p.top / 60) * HOUR_PX}px; height: {Math.max((p.height / 60) * HOUR_PX, 20)}px; left: calc(3rem + (100% - 3.25rem) * {p.column / p.columns}); width: calc((100% - 3.25rem) / {p.columns} - 2px)"
+              style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max((p.height / 60) * HOUR_PX, 20)}px; left: calc(3rem + (100% - 3.25rem) * {p.column / p.columns}); width: calc((100% - 3.25rem) / {p.columns} - 2px)"
               data-testid="calendar-event"
-              onclick={() => onopen(p.item)}
+              onclick={() => open(p.item)}
             >
               <span class="block truncate font-medium">{label(p.item)}</span>
               <span class="block truncate text-muted-foreground">{span(p.item)}</span>
@@ -269,7 +285,7 @@
               {#each shown as day, d (day)}
                 <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
                   {#each allDay[d] as o (o.key)}
-                    <li><button type="button" class="{chip} {tone(o)}" data-testid="calendar-event" onclick={() => onopen(o)}>{label(o)}</button></li>
+                    <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" onclick={() => open(o)}>{label(o)}</button></li>
                   {/each}
                 </ul>
               {/each}
@@ -302,9 +318,9 @@
                 <button
                   type="button"
                   class="{eventBox} {tone(p.item)}"
-                  style="top: {(p.top / 60) * HOUR_PX}px; height: {Math.max(px, 20)}px; left: {(p.column / p.columns) * 100}%; width: calc({100 / p.columns}% - 2px)"
+                  style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max(px, 20)}px; left: {(p.column / p.columns) * 100}%; width: calc({100 / p.columns}% - 2px)"
                   data-testid="calendar-event"
-                  onclick={() => onopen(p.item)}
+                  onclick={() => open(p.item)}
                 >
                   <span class="block truncate font-medium">{label(p.item)}</span>
                   <span class="block truncate text-muted-foreground {px < 36 ? 'sr-only' : ''}">{span(p.item)}</span>
@@ -355,7 +371,7 @@
               </div>
               <ul class="mt-0.5 grid gap-0.5">
                 {#each list.slice(0, MONTH_CHIPS) as o (o.key)}
-                  <li><button type="button" class="{chip} {tone(o)}" data-testid="calendar-event" onclick={() => onopen(o)}>{label(o)}</button></li>
+                  <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" onclick={() => open(o)}>{label(o)}</button></li>
                 {/each}
               </ul>
               {#if list.length > MONTH_CHIPS}

@@ -86,12 +86,26 @@ describe('calendar-views.svelte', () => {
     await page.viewport(375, 800)
     render(CalendarViews, p)
     await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
-    // It opens on the page with today (Wednesday to Friday); Monday is one page back.
+    // It opens on Monday even on a Wednesday (wish 7f900620); Friday is one page on.
+    await expect.element(page.getByRole('group', { name: 'Monday, 16 November 2026' })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Earlier days' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Later days' }).click()
     await expect.element(page.getByRole('group', { name: 'Friday, 20 November 2026' })).toBeVisible()
     await expect.element(page.getByRole('button', { name: 'Later days' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Earlier days' }).click()
-    await expect.element(page.getByRole('group', { name: 'Monday, 16 November 2026' })).toBeVisible()
     await page.viewport(1280, 900)
+  })
+
+  it('a colleague’s event shows read-only with their name; a busy one never its title, and it opens nothing', async () => {
+    await page.viewport(1280, 900)
+    const p = props('week', [
+      occ('c', 'Team sync', '2026-11-18T08:00:00.000Z', '2026-11-18T09:00:00.000Z', { ownerId: 'ony', ownerName: 'Ony', view: 'company' }),
+      occ('d', 'Busy', '2026-11-19T08:00:00.000Z', '2026-11-19T09:00:00.000Z', { ownerId: 'ony', ownerName: 'Ony', view: 'busy' }),
+    ])
+    render(CalendarViews, p)
+    await expect.element(page.getByRole('button', { name: /Ony: Team sync/ })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: /Ony: Busy/ })).toBeVisible()
+    await page.getByRole('button', { name: /Ony: Team sync/ }).click()
+    expect(p.onopen).not.toHaveBeenCalled()
   })
 
   it('work days that do not start on Monday keep their names', async () => {

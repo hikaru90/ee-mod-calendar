@@ -100,6 +100,9 @@ export type CalendarStore = {
   /** Whether the member's week shows all seven days; null when they never chose. */
   fullWeek(memberId: string): Promise<boolean | null>
   setFullWeek(memberId: string, on: boolean, at: Date): Promise<void>
+  /** Whether the member's calendar shows colleagues' events; null when they never chose. */
+  showColleagues(memberId: string): Promise<boolean | null>
+  setShowColleagues(memberId: string, on: boolean, at: Date): Promise<void>
   /** The company's work days, Monday first; null when no admin chose any. */
   workDays(): Promise<Weekday[] | null>
   setWorkDays(days: readonly Weekday[], by: string, at: Date): Promise<void>

@@ -7,7 +7,9 @@ import {
   getEvent,
   listCalendar,
   setDefaultVisibility,
+  setShowColleagues,
   setShowWeekNumbers,
+  showColleagues,
   setWeekView,
   setWorkDays,
   showWeekNumbers,
@@ -190,9 +192,72 @@ describe('who sees what (plan/calendar.md §2)', () => {
       ['Doctor', 'full', true],
     ])
     expect(mine[1].event).toMatchObject({ notes: 'deck v3' })
+    await setShowColleagues(deps, user('ben'), 'off')
     expect(await listCalendar(deps, user('ben'), NOV)).toEqual([])
     await expect(getEvent(deps, user('ben'), busy.id)).rejects.toMatchObject({ code: 'not_found' })
     await expect(getEvent(deps, user('ben'), priv.id)).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('colleagues’ events show read-only by default: a company event with its title, a busy one as “Busy”, a private one not at all', async () => {
+    const { deps, company, busy } = await anasWeek()
+    expect(await showColleagues(deps, user('ben'))).toBe(true)
+    const bens = await listCalendar(deps, user('ben'), NOV)
+    expect(bens).toEqual([
+      {
+        key: `${company.id}:${Date.parse('2026-11-16T08:00:00Z')}`,
+        start: '2026-11-16T08:00:00.000Z',
+        end: '2026-11-16T09:00:00.000Z',
+        allDay: false,
+        ownerId: 'ana',
+        ownerName: 'Ana Lind',
+        view: 'company',
+        title: 'Team sync',
+        status: 'confirmed',
+        occurrenceStart: null,
+        event: null,
+      },
+      {
+        key: `${busy.id}:${Date.parse('2026-11-16T10:00:00Z')}`,
+        start: '2026-11-16T10:00:00.000Z',
+        end: '2026-11-16T11:00:00.000Z',
+        allDay: false,
+        ownerId: 'ana',
+        ownerName: 'Ana Lind',
+        view: 'busy',
+        title: 'Busy',
+        status: 'confirmed',
+        occurrenceStart: null,
+        event: null,
+      },
+    ])
+    // Never the busy or private event's title, notes, place or guests.
+    expect(JSON.stringify(bens)).not.toMatch(/investor|Doctor|deck|14:00|13:00:00/)
+    await expect(getEvent(deps, user('ben'), company.id)).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('an event the person is a guest of shows once, in full; cancelled colleague events are left out', async () => {
+    const { deps } = fixture()
+    await createEvent(deps, user('ana'), { ...timed('2026-11-16', '09:00', '10:00', { title: 'Pairing', visibility: 'company' }), attendees: [{ memberId: 'ben' }] })
+    await createEvent(deps, user('ana'), timed('2026-11-17', '09:00', '10:00', { title: 'Called off', visibility: 'company', status: 'cancelled' }))
+    await createEvent(deps, user('olga'), timed('2026-11-18', '09:00', '10:00', { title: 'Board', visibility: 'company', rrule: 'FREQ=DAILY;COUNT=2' }))
+    const bens = await listCalendar(deps, user('ben'), NOV)
+    expect(bens.map((o) => [o.start, o.title, o.view, o.ownerName, o.event?.canEdit ?? null])).toEqual([
+      ['2026-11-16T08:00:00.000Z', 'Pairing', 'full', 'Ana Lind', false],
+      ['2026-11-18T08:00:00.000Z', 'Board', 'company', 'Olga Owner', null],
+      ['2026-11-19T08:00:00.000Z', 'Board', 'company', 'Olga Owner', null],
+    ])
+  })
+
+  it('“Show colleagues’ events” is each person’s own switch, on until they turn it off — and the agent follows it', async () => {
+    const { deps, events } = await anasWeek()
+    expect(await setShowColleagues(deps, user('ben'), 'off')).toBe(false)
+    expect(await showColleagues(deps, user('ben'))).toBe(false)
+    expect(await showColleagues(deps, user('olga'))).toBe(true)
+    expect(await listCalendar(deps, user('ben'), NOV)).toEqual([])
+    expect((await listCalendar(deps, user('olga'), NOV)).map((o) => o.title)).toEqual(['Team sync', 'Busy'])
+    expect(events.at(-1)).toEqual({ type: 'calendar.show_colleagues_set', principalId: 'ben', payload: { on: false } })
+    await expect(setShowColleagues(deps, user('ben'), 'maybe')).rejects.toMatchObject({ code: 'invalid' })
+    await expect(setShowColleagues(deps, agent, 'on')).rejects.toMatchObject({ code: 'forbidden' })
   })
 
   it('a member guest sees the event in full on their own calendar — and cannot change it', async () => {

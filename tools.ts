@@ -17,7 +17,9 @@ import {
   freeBusy,
   listCalendar,
   setDefaultVisibility,
+  setShowColleagues,
   setWeekView,
+  showColleagues,
   setWorkDays,
   showWeekNumbers,
   updateEvent,
@@ -85,6 +87,7 @@ const parseInput = z
   })
   .strict()
 
+const showColleaguesInput = z.object({ on: z.boolean().describe('true = colleagues’ company and busy events show read-only in the person’s calendar') }).strict()
 const weekViewInput = z.object({ week: z.enum(WEEK_VIEWS).describe('work = the company’s work days, full = all seven days') }).strict()
 const workDaysInput = z.object({ days: z.array(z.enum(WEEKDAYS)).min(1).max(7).describe('the days the company works, e.g. ["MO","TU","WE","TH","FR"]') }).strict()
 
@@ -357,7 +360,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.list',
       module: CALENDAR_MODULE_ID,
       summary:
-        'The calendar of the person you work for: their events and the ones they are invited to, one entry per occurrence (recurring series expanded), with title, time, time zone, location, guests and visibility. Not other people’s calendars — use calendar.free_busy for colleagues.',
+        'The calendar of the person you work for: their events and the ones they are invited to, one entry per occurrence (recurring series expanded), with title, time, time zone, location, guests and visibility (view: full, event set). Unless they turned "Show colleagues’ events" off (calendar.settings_get show_colleagues), also colleagues’ events read-only as colleagues may see them: view company = title and time, view busy = "Busy" and time with the colleague’s name (ownerName), never private ones; event is null for these. For other people’s availability use calendar.free_busy.',
       auditClass: 'read',
       inputSchema: listInput,
       permission: { roles: ['admin', 'member', 'agent'] },
@@ -406,7 +409,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.settings_get',
       module: CALENDAR_MODULE_ID,
       summary:
-        'The calendar settings of the person you work for: the default visibility of new events, whether week numbers show, how many minutes before an event their phone is reminded (null = no reminders), and whether their week shows the work days or all seven days (week_view: work or full); plus the company’s work days (work_days).',
+        'The calendar settings of the person you work for: the default visibility of new events, whether week numbers show, how many minutes before an event their phone is reminded (null = no reminders), whether their week shows the work days or all seven days (week_view: work or full), and whether colleagues’ events show in their calendar (show_colleagues); plus the company’s work days (work_days).',
       auditClass: 'read',
       inputSchema: emptyInput,
       permission: { roles: ['admin', 'member', 'agent'] },
@@ -418,6 +421,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           week_numbers: await showWeekNumbers(d, actor),
           reminder_minutes: await reminderMinutes(d, actor),
           week_view: await weekView(d, actor),
+          show_colleagues: await showColleagues(d, actor),
           work_days: await workDays(d),
         }
       },
@@ -599,6 +603,20 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       inputSchema: weekViewInput,
       permission: { roles: ['admin', 'member', 'agent'] },
       handler: async (ctx, input) => ({ week: await setWeekView(await deps(), await actorOf(ctx), weekViewInput.parse(input).week) }),
+    },
+    {
+      name: 'calendar.set_show_colleagues',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'Whether colleagues’ events show read-only in the person’s calendar (and in calendar.list): company events with their title, busy ones as "Busy" with the colleague’s name, private ones never. On until they turn it off. Remembered for them.',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: (input: { on?: boolean }) => (input.on ? 'Showed colleagues’ events in the calendar' : 'Hid colleagues’ events in the calendar'),
+      inputSchema: showColleaguesInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => ({
+        show_colleagues: await setShowColleagues(await deps(), await actorOf(ctx), showColleaguesInput.parse(input).on ? 'on' : 'off'),
+      }),
     },
     {
       name: 'calendar.set_work_days',
