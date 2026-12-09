@@ -1,9 +1,13 @@
 import type { EventRow } from '../store'
 import { describe, expect, it } from 'vitest'
+import { pkceChallenge } from '$lib/server/oauth/protocol'
+import { grantSeal } from '$lib/server/oauth/seal'
+import { createHostOAuth } from '$lib/server/oauth/service'
+import { memoryOAuthStore } from '$lib/server/oauth/store'
 import { CalendarError } from '../errors'
-import { completeConnect, connectStart, disconnect, listConnections, providerStatus, syncNow, type ConnectionsDeps } from './connections'
+import { connectionFromGrant, connectStart, disconnect, importLegacyTokens, listConnections, providerStatus, syncNow, type ConnectionsDeps } from './connections'
 import { outboxHook, resolveConflict, syncConnection, syncDue, type ConflictLog } from './engine'
-import { pkceChallenge } from './oauth'
+import { calendarOAuthDeclaration, LEGACY_GRANTED_SCOPES, type SyncProvider } from './oauth'
 import { mapGoogleEvent, mapGraphEvent } from './providers'
 import { tokenSeal } from './seal'
 import { memorySyncStore, type ConnectionRow } from './store'
@@ -32,46 +36,64 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const idToken = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.y`
 
 const ENV = {
-  GOOGLE_CALENDAR_CLIENT_ID: 'gid',
-  GOOGLE_CALENDAR_CLIENT_SECRET: 'gsecret',
-  MICROSOFT_CALENDAR_CLIENT_ID: 'mid',
-  MICROSOFT_CALENDAR_CLIENT_SECRET: 'msecret',
-  MICROSOFT_CALENDAR_TENANT: 'common',
+  GOOGLE_OAUTH_CLIENT_ID: 'gid',
+  GOOGLE_OAUTH_CLIENT_SECRET: 'gsecret',
+  MICROSOFT_OAUTH_CLIENT_ID: 'mid',
+  MICROSOFT_OAUTH_CLIENT_SECRET: 'msecret',
+  MICROSOFT_OAUTH_TENANT: 'common',
 }
 const NOW = new Date('2026-12-04T12:00:00Z')
 
+/** Calendar sync over the real host OAuth service (memory store): the tokens are the host's (S5). */
 function setup(opts: { env?: Record<string, string | undefined>; handlers?: Handler[]; now?: Date } = {}) {
   const store = memorySyncStore()
+  const oauthStore = memoryOAuthStore()
+  const hostSeal = grantSeal('master-key-for-tests')
   const { f, calls } = fakeFetch(opts.handlers ?? [])
   const conflicts: ConflictLog[] = []
   const audits: string[] = []
   let n = 0
   let clock = opts.now ?? NOW
-  const deps: ConnectionsDeps = {
-    store,
-    seal: tokenSeal('master-key-for-tests'),
+  const host = createHostOAuth(async () => ({
+    store: oauthStore,
+    seal: hostSeal,
     fetch: f,
     env: opts.env ?? ENV,
     origin: 'https://os.example.com',
+    isActive: async () => true,
+    now: () => clock,
+    newId: () => `grant-${++n}`,
+  }))
+  const deps: ConnectionsDeps = {
+    store,
+    oauth: host.client('calendar', calendarOAuthDeclaration(async (g) => void (await connectionFromGrant(deps, g)))),
+    fetch: f,
     zoneOf: async () => 'Europe/Berlin',
     conflict: async (e) => void conflicts.push(e),
     audit: async (e) => void audits.push(e.type),
     now: () => clock,
     newId: () => `id-${++n}`,
   }
-  return { store, deps, calls, conflicts, audits, setNow: (d: Date) => (clock = d) }
+  return { store, oauthStore, hostSeal, host, deps, calls, conflicts, audits, setNow: (d: Date) => (clock = d) }
 }
 
-function connection(store: ReturnType<typeof memorySyncStore>, deps: ConnectionsDeps, over: Partial<ConnectionRow> = {}): ConnectionRow {
+type Setup = ReturnType<typeof setup>
+
+/** A connected calendar: the calendar row plus the host grant holding its tokens. */
+function connection(
+  t: Pick<Setup, 'store' | 'oauthStore' | 'hostSeal'>,
+  over: Partial<ConnectionRow> = {},
+  tokens: { refresh?: string; access?: string | null; accessExpiresAt?: Date | null } = {},
+): ConnectionRow {
   const id = over.id ?? 'conn-1'
   const row: ConnectionRow = {
     id,
     memberId: 'ana',
     provider: 'google',
     accountEmail: 'ana@gmail.com',
-    refreshTokenSealed: deps.seal.seal('refresh-1', id, 'refresh'),
-    accessTokenSealed: deps.seal.seal('access-1', id, 'access'),
-    accessExpiresAt: new Date(NOW.getTime() + 3600_000),
+    refreshTokenSealed: null,
+    accessTokenSealed: null,
+    accessExpiresAt: null,
     syncCursor: null,
     status: 'active',
     lastSyncAt: null,
@@ -80,9 +102,27 @@ function connection(store: ReturnType<typeof memorySyncStore>, deps: Connections
     updatedAt: NOW,
     ...over,
   }
-  store.connections.set(id, row)
+  t.store.connections.set(id, row)
+  const access = tokens.access === undefined ? 'access-1' : tokens.access
+  t.oauthStore.grants.set(id, {
+    id,
+    moduleId: 'calendar',
+    ownerId: row.memberId,
+    provider: row.provider,
+    scopes: LEGACY_GRANTED_SCOPES[row.provider],
+    accountEmail: row.accountEmail,
+    refreshTokenSealed: t.hostSeal.seal(tokens.refresh ?? 'refresh-1', id, 'refresh'),
+    accessTokenSealed: access === null ? null : t.hostSeal.seal(access, id, 'access'),
+    accessExpiresAt: tokens.accessExpiresAt === undefined ? new Date(NOW.getTime() + 3600_000) : tokens.accessExpiresAt,
+    createdAt: NOW,
+    updatedAt: NOW,
+  })
   return row
 }
+
+/** The provider's answer on calendar's kept callback URL, through the host's generic flow. */
+const complete = (t: Setup, input: { provider: SyncProvider; state: string; code: string; signedInAs: string | null }) =>
+  t.host.completeCallback(input)
 
 function localEvent(over: Partial<EventRow> & Record<string, unknown> = {}): EventRow {
   return {
@@ -119,17 +159,24 @@ const emptyGoogleList: Handler = (c) => (isList(c) ? json(200, { items: [], next
 
 describe('not configured', () => {
   it('connect fails loud naming the missing settings, and the status lists them', async () => {
-    const { deps } = setup({ env: { GOOGLE_CALENDAR_CLIENT_ID: 'gid' } })
+    const { deps } = setup({ env: { GOOGLE_OAUTH_CLIENT_ID: 'gid' } })
     const err = await connectStart(deps, 'ana', 'google').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(CalendarError)
     expect((err as CalendarError).code).toBe('not_configured')
     expect((err as Error).message).toContain('not configured')
-    expect((err as Error).message).toContain('GOOGLE_CALENDAR_CLIENT_SECRET')
-    await expect(connectStart(deps, 'ana', 'microsoft')).rejects.toThrow(/MICROSOFT_CALENDAR_CLIENT_ID, MICROSOFT_CALENDAR_CLIENT_SECRET, MICROSOFT_CALENDAR_TENANT/)
-    expect(providerStatus({ GOOGLE_CALENDAR_CLIENT_ID: 'gid' })).toEqual([
-      { provider: 'google', label: 'Google Calendar', configured: false, missing: ['GOOGLE_CALENDAR_CLIENT_SECRET'] },
+    expect((err as Error).message).toContain('GOOGLE_OAUTH_CLIENT_SECRET')
+    await expect(connectStart(deps, 'ana', 'microsoft')).rejects.toThrow(/MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET, MICROSOFT_OAUTH_TENANT/)
+    expect(await providerStatus(deps)).toEqual([
+      { provider: 'google', label: 'Google Calendar', configured: false, missing: ['GOOGLE_OAUTH_CLIENT_SECRET'] },
       expect.objectContaining({ provider: 'microsoft', configured: false }),
     ])
+  })
+
+  it('a box set up with the former calendar settings keeps connecting (no rename needed to keep working)', async () => {
+    const { deps } = setup({ env: { GOOGLE_CALENDAR_CLIENT_ID: 'gid', GOOGLE_CALENDAR_CLIENT_SECRET: 'gs' } })
+    const u = new URL((await connectStart(deps, 'ana', 'google')).authorizationUrl)
+    expect(u.searchParams.get('client_id')).toBe('gid')
+    expect((await providerStatus(deps))[0]).toMatchObject({ provider: 'google', configured: true })
   })
 
   it('refuses an unknown provider', async () => {
@@ -156,7 +203,7 @@ describe('connect (authorization code + PKCE)', () => {
 
   it('callback: exchanges the code with the verifier, seals the tokens, takes the state once', async () => {
     let tokenBody = new URLSearchParams()
-    const { deps, store, audits } = setup({
+    const t = setup({
       handlers: [
         (c) => {
           if (c.url.href !== 'https://oauth2.googleapis.com/token') return null
@@ -165,57 +212,105 @@ describe('connect (authorization code + PKCE)', () => {
         },
       ],
     })
+    const { deps, store, oauthStore, hostSeal, audits } = t
     const start = await connectStart(deps, 'ana', 'google')
     const u = new URL(start.authorizationUrl)
     const state = u.searchParams.get('state')!
-    const out = await completeConnect(deps, { provider: 'google', state, code: 'the-code', signedInAs: 'ana' })
+    const out = await complete(t, { provider: 'google', state, code: 'the-code', signedInAs: 'ana' })
+    expect(out.returnTo).toBe('/m/calendar?connected=google')
     expect(tokenBody.get('grant_type')).toBe('authorization_code')
     expect(tokenBody.get('code')).toBe('the-code')
+    expect(tokenBody.get('redirect_uri')).toBe('https://os.example.com/api/calendar/oauth/google/callback')
     expect(pkceChallenge(tokenBody.get('code_verifier')!)).toBe(u.searchParams.get('code_challenge'))
-    expect(out.connection).toMatchObject({ provider: 'google', accountEmail: 'ana@gmail.com', status: 'active' })
+    expect(await listConnections(deps, 'ana')).toEqual([expect.objectContaining({ provider: 'google', accountEmail: 'ana@gmail.com', status: 'active' })])
     const row = [...store.connections.values()][0]!
-    expect(row.refreshTokenSealed).not.toContain('ref-xyz')
-    expect(deps.seal.open(row.refreshTokenSealed, row.id, 'refresh')).toBe('ref-xyz')
+    expect(row.refreshTokenSealed).toBeNull()
+    const grant = [...oauthStore.grants.values()][0]!
+    expect(grant).toMatchObject({ moduleId: 'calendar', ownerId: 'ana', provider: 'google' })
+    expect(grant.refreshTokenSealed).not.toContain('ref-xyz')
+    expect(hostSeal.open(grant.refreshTokenSealed, grant.id, 'refresh')).toBe('ref-xyz')
     expect(audits).toEqual(['calendar.sync_connected'])
-    await expect(completeConnect(deps, { provider: 'google', state, code: 'the-code', signedInAs: 'ana' })).rejects.toThrow(/expired or was used/)
+    await expect(complete(t, { provider: 'google', state, code: 'the-code', signedInAs: 'ana' })).rejects.toThrow(/expired or was used/)
   })
 
   it('callback: refuses a link another signed-in person opens, and a provider error', async () => {
-    const { deps } = setup({ handlers: [(c) => (c.url.pathname.endsWith('/token') ? json(400, { error: 'invalid_grant', error_description: 'Bad code' }) : null)] })
+    const t = setup({ handlers: [(c) => (c.url.pathname.endsWith('/token') ? json(400, { error: 'invalid_grant', error_description: 'Bad code' }) : null)] })
+    const { deps } = t
     const s1 = new URL((await connectStart(deps, 'ana', 'google')).authorizationUrl).searchParams.get('state')!
-    await expect(completeConnect(deps, { provider: 'google', state: s1, code: 'c', signedInAs: 'ben' })).rejects.toThrow(/started by someone else/)
+    await expect(complete(t, { provider: 'google', state: s1, code: 'c', signedInAs: 'ben' })).rejects.toThrow(/started by someone else/)
     const s2 = new URL((await connectStart(deps, 'ana', 'google')).authorizationUrl).searchParams.get('state')!
-    await expect(completeConnect(deps, { provider: 'google', state: s2, code: 'c', signedInAs: null })).rejects.toThrow(/invalid_grant: Bad code/)
+    await expect(complete(t, { provider: 'google', state: s2, code: 'c', signedInAs: null })).rejects.toThrow(/invalid_grant: Bad code/)
   })
 
   it('Microsoft: the account address comes from /me', async () => {
-    const { deps } = setup({
+    const t = setup({
       handlers: [
         (c) => (c.url.pathname.endsWith('/oauth2/v2.0/token') ? json(200, { access_token: 'a', refresh_token: 'r', expires_in: 3600 }) : null),
         (c) => (c.url.pathname === '/v1.0/me' ? json(200, { mail: null, userPrincipalName: 'ana@contoso.com' }) : null),
       ],
     })
-    const state = new URL((await connectStart(deps, 'ana', 'microsoft')).authorizationUrl).searchParams.get('state')!
-    const out = await completeConnect(deps, { provider: 'microsoft', state, code: 'c', signedInAs: 'ana' })
-    expect(out.connection.accountEmail).toBe('ana@contoso.com')
+    const u = new URL((await connectStart(t.deps, 'ana', 'microsoft')).authorizationUrl)
+    expect(u.searchParams.get('redirect_uri')).toBe('https://os.example.com/api/calendar/oauth/microsoft/callback')
+    await complete(t, { provider: 'microsoft', state: u.searchParams.get('state')!, code: 'c', signedInAs: 'ana' })
+    expect((await listConnections(t.deps, 'ana'))[0]!.accountEmail).toBe('ana@contoso.com')
   })
 
   it('disconnect removes the connection, keeps the events as local copies', async () => {
-    const { deps, store, audits } = setup()
-    connection(store, deps)
+    const t = setup()
+    const { deps, store, audits } = t
+    connection(t)
     store.events.set('ev-1', { ...localEvent(), syncConnectionId: 'conn-1', syncExternalId: 'g1' })
     await disconnect(deps, 'ana', 'google')
     expect(await listConnections(deps, 'ana')).toEqual([])
+    expect(t.oauthStore.grants.size).toBe(0)
     expect(store.events.get('ev-1')).toMatchObject({ title: 'Dentist', syncConnectionId: null })
     expect(audits).toEqual(['calendar.sync_disconnected'])
     await expect(disconnect(deps, 'ben', 'google')).rejects.toThrow(/No Google Calendar is connected/)
   })
 })
 
+describe('connections from before the host OAuth service (no reconnect)', () => {
+  it('their tokens move into host grants once, same id and scopes, and sync keeps working with them', async () => {
+    const t = setup({ handlers: [emptyGoogleList] })
+    const legacy = tokenSeal('master-key-for-tests')
+    const row: ConnectionRow = {
+      id: 'old-1',
+      memberId: 'ana',
+      provider: 'google',
+      accountEmail: 'ana@gmail.com',
+      refreshTokenSealed: legacy.seal('legacy-refresh', 'old-1', 'refresh'),
+      accessTokenSealed: legacy.seal('legacy-access', 'old-1', 'access'),
+      accessExpiresAt: new Date(NOW.getTime() + 3600_000),
+      syncCursor: JSON.stringify({ kind: 'sync', value: 'S9' }),
+      status: 'active',
+      lastSyncAt: null,
+      lastError: null,
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      updatedAt: NOW,
+    }
+    t.store.connections.set(row.id, row)
+    expect(await importLegacyTokens(t.deps, legacy)).toBe(1)
+    const grant = t.oauthStore.grants.get('old-1')!
+    expect(grant).toMatchObject({ moduleId: 'calendar', ownerId: 'ana', provider: 'google', scopes: LEGACY_GRANTED_SCOPES.google, accountEmail: 'ana@gmail.com' })
+    expect(t.hostSeal.open(grant.refreshTokenSealed, 'old-1', 'refresh')).toBe('legacy-refresh')
+    expect(await importLegacyTokens(t.deps, legacy)).toBe(0)
+    await syncConnection(t.deps, t.store.connections.get('old-1')!)
+    expect(t.calls.find(isList)!.headers.authorization).toBe('Bearer legacy-access')
+    expect(t.calls.find(isList)!.url.searchParams.get('syncToken')).toBe('S9')
+  })
+
+  it('a token that does not open fails loud instead of being skipped', async () => {
+    const t = setup()
+    connection(t, { id: 'old-2', refreshTokenSealed: 'garbage' })
+    t.oauthStore.grants.clear()
+    await expect(importLegacyTokens(t.deps, tokenSeal('master-key-for-tests'))).rejects.toThrow()
+  })
+})
+
 describe('token refresh', () => {
   it('an expired access token is refreshed with the sealed refresh token and re-sealed (rotation kept)', async () => {
     let body = new URLSearchParams()
-    const { deps, store, calls } = setup({
+    const t = setup({
       handlers: [
         (c) => {
           if (!c.url.pathname.endsWith('/token')) return null
@@ -225,20 +320,23 @@ describe('token refresh', () => {
         emptyGoogleList,
       ],
     })
-    connection(store, deps, { accessExpiresAt: new Date(NOW.getTime() - 1000) })
+    const { deps, store, calls } = t
+    connection(t, {}, { accessExpiresAt: new Date(NOW.getTime() - 1000) })
     await syncConnection(deps, store.connections.get('conn-1')!)
     expect(body.get('grant_type')).toBe('refresh_token')
     expect(body.get('refresh_token')).toBe('refresh-1')
+    expect(body.get('scope')).toBe('openid email https://www.googleapis.com/auth/calendar.events')
     const list = calls.find(isList)!
     expect(list.headers.authorization).toBe('Bearer access-2')
-    const row = store.connections.get('conn-1')!
-    expect(deps.seal.open(row.accessTokenSealed!, 'conn-1', 'access')).toBe('access-2')
-    expect(deps.seal.open(row.refreshTokenSealed, 'conn-1', 'refresh')).toBe('refresh-2')
+    const grant = t.oauthStore.grants.get('conn-1')!
+    expect(t.hostSeal.open(grant.accessTokenSealed!, 'conn-1', 'access')).toBe('access-2')
+    expect(t.hostSeal.open(grant.refreshTokenSealed, 'conn-1', 'refresh')).toBe('refresh-2')
   })
 
   it('a refused refresh marks the connection as failing with the provider error', async () => {
-    const { deps, store } = setup({ handlers: [(c) => (c.url.pathname.endsWith('/token') ? json(400, { error: 'invalid_grant' }) : null)] })
-    connection(store, deps, { accessExpiresAt: null })
+    const t = setup({ handlers: [(c) => (c.url.pathname.endsWith('/token') ? json(400, { error: 'invalid_grant' }) : null)] })
+    const { deps, store } = t
+    connection(t, {}, { accessExpiresAt: null })
     await expect(syncConnection(deps, store.connections.get('conn-1')!)).rejects.toThrow(/invalid_grant/)
     expect(store.connections.get('conn-1')).toMatchObject({ status: 'error', lastError: expect.stringContaining('invalid_grant') })
   })
@@ -256,7 +354,7 @@ describe('incremental pull', () => {
       p2: { items: [{ id: 'g2', etag: '"e2"', summary: 'Holiday', start: { date: '2026-12-24' }, end: { date: '2026-12-27' }, visibility: 'private' }], nextSyncToken: 'S1' },
       S1: { items: [{ id: 'g1', status: 'cancelled' }], nextSyncToken: 'S2' },
     }
-    const { deps, store, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, calls } = setup({
       handlers: [
         (c) => {
           if (!isList(c)) return null
@@ -265,7 +363,7 @@ describe('incremental pull', () => {
         },
       ],
     })
-    connection(store, deps)
+    connection({ store, oauthStore, hostSeal })
     const first = await syncConnection(deps, store.connections.get('conn-1')!)
     expect(first).toEqual({ pushed: 0, pulled: 2, done: true })
     expect(calls[0]!.url.searchParams.get('timeMin')).toBe('2026-11-04T12:00:00.000Z')
@@ -296,10 +394,10 @@ describe('incremental pull', () => {
   })
 
   it('Google: an expired syncToken (410) starts a full read over', async () => {
-    const { deps, store, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, calls } = setup({
       handlers: [(c) => (isList(c) && c.url.searchParams.get('syncToken') === 'OLD' ? new Response('', { status: 410 }) : null), emptyGoogleList],
     })
-    connection(store, deps, { syncCursor: JSON.stringify({ kind: 'sync', value: 'OLD' }) })
+    connection({ store, oauthStore, hostSeal }, { syncCursor: JSON.stringify({ kind: 'sync', value: 'OLD' }) })
     await syncConnection(deps, store.connections.get('conn-1')!)
     expect(calls.filter(isList).map((c) => c.url.searchParams.has('timeMin'))).toEqual([false, true])
     expect(JSON.parse(store.connections.get('conn-1')!.syncCursor!)).toEqual({ kind: 'sync', value: 'sync-0' })
@@ -307,7 +405,7 @@ describe('incremental pull', () => {
 
   it('Microsoft: follows nextLink, keeps the deltaLink, @removed deletes', async () => {
     const base = 'https://graph.microsoft.com/v1.0/me/calendarView/delta'
-    const { deps, store, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, calls } = setup({
       handlers: [
         (c) => {
           if (c.url.origin + c.url.pathname !== base) return null
@@ -338,7 +436,7 @@ describe('incremental pull', () => {
         },
       ],
     })
-    connection(store, deps, { provider: 'microsoft', refreshTokenSealed: deps.seal.seal('r', 'conn-1', 'refresh') })
+    connection({ store, oauthStore, hostSeal }, { provider: 'microsoft' }, { refresh: 'r' })
     await syncConnection(deps, store.connections.get('conn-1')!)
     expect(calls[0]!.headers.prefer).toContain('outlook.timezone="UTC"')
     expect(calls[0]!.url.searchParams.get('startDateTime')).toBe('2026-11-04T12:00:00.000Z')
@@ -361,7 +459,7 @@ describe('incremental pull', () => {
 describe('local → remote push', () => {
   it('a new local event goes through the outbox to the first connection and keeps the provider id', async () => {
     let created: Record<string, unknown> = {}
-    const { deps, store, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, calls } = setup({
       handlers: [
         (c) => {
           if (!(c.method === 'POST' && c.url.href === GOOGLE_LIST)) return null
@@ -371,7 +469,7 @@ describe('local → remote push', () => {
         (c) => (isList(c) ? json(200, { items: [{ id: 'g-new', etag: '"n1"', summary: 'Dentist', start: { dateTime: '2026-12-05T09:00:00Z' }, end: { dateTime: '2026-12-05T10:00:00Z' } }], nextSyncToken: 'S' }) : null),
       ],
     })
-    connection(store, deps)
+    connection({ store, oauthStore, hostSeal })
     const ev = localEvent()
     store.events.set(ev.id, ev)
     const hook = outboxHook(store, () => 'o1', () => NOW)
@@ -389,14 +487,14 @@ describe('local → remote push', () => {
   })
 
   it('a change is PATCHed with If-Match, a delete is DELETEd (Microsoft)', async () => {
-    const { deps, store, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, calls } = setup({
       handlers: [
         (c) => (c.method === 'PATCH' ? json(200, { id: 'm1', '@odata.etag': 'W/"2"', lastModifiedDateTime: '2026-12-04T12:00:00Z' }) : null),
         (c) => (c.method === 'DELETE' ? new Response(null, { status: 204 }) : null),
         (c) => (c.url.pathname.endsWith('/calendarView/delta') ? json(200, { value: [], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=Z' }) : null),
       ],
     })
-    connection(store, deps, { provider: 'microsoft' })
+    connection({ store, oauthStore, hostSeal }, { provider: 'microsoft' })
     const ev = { ...localEvent(), syncConnectionId: 'conn-1', syncExternalId: 'm1', syncEtag: 'W/"1"' }
     store.events.set(ev.id, ev)
     const hook = outboxHook(store, (() => { let i = 0; return () => `o${++i}` })(), () => NOW)
@@ -428,7 +526,7 @@ describe('conflicts: the newer change wins, both are logged', () => {
       : null
 
   it('remote newer: the incoming copy overwrites the local change, the pending push is dropped', async () => {
-    const { deps, store, conflicts, calls } = setup({
+    const { deps, store, oauthStore, hostSeal, conflicts, calls } = setup({
       handlers: [
         // The outbox goes first: the stale etag is refused (412), the provider's copy read back.
         (c) => (c.method === 'PATCH' ? new Response('', { status: 412 }) : null),
@@ -436,7 +534,7 @@ describe('conflicts: the newer change wins, both are logged', () => {
         remoteEdit('2026-12-04T11:00:00Z'),
       ],
     })
-    connection(store, deps)
+    connection({ store, oauthStore, hostSeal })
     store.events.set('ev-1', { ...localEvent({ title: 'Local title', updatedAt: new Date('2026-12-04T10:00:00Z') }), syncConnectionId: 'conn-1', syncExternalId: 'g1', syncEtag: '"r1"' })
     await outboxHook(store, () => 'o1', () => NOW).changed(store.events.get('ev-1')!)
     await syncConnection(deps, store.connections.get('conn-1')!)
@@ -448,8 +546,8 @@ describe('conflicts: the newer change wins, both are logged', () => {
   })
 
   it('local newer: an incoming older copy is not applied while the local change waits, and is logged', async () => {
-    const { deps, store, conflicts } = setup({ handlers: [remoteEdit('2026-12-04T09:00:00Z')] })
-    connection(store, deps)
+    const { deps, store, oauthStore, hostSeal, conflicts } = setup({ handlers: [remoteEdit('2026-12-04T09:00:00Z')] })
+    connection({ store, oauthStore, hostSeal })
     store.events.set('ev-1', { ...localEvent({ title: 'Local title', updatedAt: new Date('2026-12-04T10:00:00Z') }), syncConnectionId: 'conn-1', syncExternalId: 'g1', syncEtag: '"r1"' })
     // A pending push that this pass does not drain (outbox emptied first), so the pull meets it.
     store.queue.push({ id: 'o1', connectionId: 'conn-1', eventId: 'ev-1', op: 'upsert', externalId: null, etag: null, createdAt: NOW })
@@ -465,9 +563,11 @@ describe('conflicts: the newer change wins, both are logged', () => {
 
 describe('the background pass', () => {
   it('syncs due connections only (polls every few minutes) and survives a failing one', async () => {
-    const { deps, store, setNow } = setup({ handlers: [emptyGoogleList] })
-    connection(store, deps, { id: 'c-ok' })
-    connection(store, deps, { id: 'c-bad', memberId: 'ben', refreshTokenSealed: 'garbage', accessExpiresAt: null })
+    const t = setup({ handlers: [emptyGoogleList] })
+    const { deps, store, setNow } = t
+    connection(t, { id: 'c-ok' })
+    connection(t, { id: 'c-bad', memberId: 'ben' }, { accessExpiresAt: null })
+    t.oauthStore.grants.set('c-bad', { ...t.oauthStore.grants.get('c-bad')!, refreshTokenSealed: 'garbage' })
     const r1 = await syncDue(deps)
     expect(r1).toEqual({ connections: 2, failed: 1 })
     expect(store.connections.get('c-bad')!.status).toBe('error')
@@ -494,8 +594,9 @@ describe('the background pass', () => {
 
   it('tools: the person’s own connections and providers; an agent of no one is refused', async () => {
     const { createCalendarSyncTools } = await import('./tools')
-    const { deps, store } = setup({ env: { GOOGLE_CALENDAR_CLIENT_ID: 'gid', GOOGLE_CALENDAR_CLIENT_SECRET: 's' } })
-    connection(store, deps)
+    const t = setup({ env: { GOOGLE_OAUTH_CLIENT_ID: 'gid', GOOGLE_OAUTH_CLIENT_SECRET: 's' } })
+    const { deps } = t
+    connection(t)
     const tools = createCalendarSyncTools({
       deps: async () => deps,
       actorOf: async (ctx) => (ctx.principal.kind === 'human' ? { kind: 'user', userId: ctx.principal.id } : { kind: 'agent', id: ctx.principal.id }),
@@ -511,9 +612,10 @@ describe('the background pass', () => {
   })
 
   it('sync now reports per provider', async () => {
-    const { deps, store } = setup({ handlers: [emptyGoogleList] })
+    const t = setup({ handlers: [emptyGoogleList] })
+    const { deps } = t
     await expect(syncNow(deps, 'ana')).rejects.toThrow(/No Google or Microsoft calendar is connected/)
-    connection(store, deps)
+    connection(t)
     expect(await syncNow(deps, 'ana', 'google')).toEqual([{ provider: 'google', ok: true, pass: { pushed: 0, pulled: 0, done: true } }])
   })
 })

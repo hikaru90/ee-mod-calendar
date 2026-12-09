@@ -1,28 +1,17 @@
-import { randomUUID } from 'node:crypto'
+import type { TokenSeal } from './seal'
 import type { CoreEventType } from '$lib/kernel/event-catalog'
+import type { OAuthGrant } from '$lib/server/oauth'
 import { CalendarError } from '../errors'
-import { configOf, syncConnection, type ConnectionPass, type SyncDeps } from './engine'
-import {
-  PROVIDER_LABEL,
-  PROVIDER_SETTINGS,
-  SYNC_PROVIDERS,
-  authorizationUrl,
-  emailFromIdToken,
-  exchangeCode,
-  newPkce,
-  newState,
-  parseProvider,
-  type SyncProvider,
-} from './oauth'
-import { graphAccountEmail } from './providers'
+import { syncConnection, type ConnectionPass, type SyncDeps } from './engine'
+import { LEGACY_GRANTED_SCOPES, PROVIDER_LABEL, asCalendar, parseProvider, type SyncProvider } from './oauth'
 
 /**
- * A member's calendar connections (plan/calendar.md §6): connect (OAuth start → callback),
- * list, disconnect, sync now. Only the member themselves: nobody connects, sees or removes another
- * person's calendar (owner and admins included). Kernel events carry ids only.
+ * A member's calendar connections (plan/calendar.md §6): connect (the host OAuth service's sign-in →
+ * callback → `connectionFromGrant`), list, disconnect, sync now. Only the member themselves: nobody
+ * connects, sees or removes another person's calendar (owner and admins included). Kernel events
+ * carry ids only. The tokens are the host's (plan/phase-seo-modules.md S5): one grant per member and
+ * provider, owned by Calendar.
  */
-
-export const STATE_TTL_MS = 10 * 60_000
 
 export type ConnectionsDeps = SyncDeps & {
   audit: (event: { type: CoreEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
@@ -43,11 +32,8 @@ export type ProviderStatus = { provider: SyncProvider; label: string; configured
 
 const nowOf = (d: SyncDeps) => (d.now ? d.now() : new Date())
 
-export function providerStatus(env: Record<string, string | undefined>): ProviderStatus[] {
-  return SYNC_PROVIDERS.map((p) => {
-    const missing = PROVIDER_SETTINGS[p].filter((k) => !env[k]?.trim())
-    return { provider: p, label: PROVIDER_LABEL[p], configured: missing.length === 0, missing }
-  })
+export async function providerStatus(d: SyncDeps): Promise<ProviderStatus[]> {
+  return (await d.oauth.providers()).map((p) => ({ provider: p.provider, label: PROVIDER_LABEL[p.provider], configured: p.configured, missing: p.missing }))
 }
 
 export async function listConnections(d: SyncDeps, memberId: string): Promise<ConnectionDto[]> {
@@ -62,49 +48,30 @@ export async function listConnections(d: SyncDeps, memberId: string): Promise<Co
   }))
 }
 
-/** Starts a connect: the URL the person opens to allow access (valid STATE_TTL_MS). */
+/** Starts a connect: the URL the person opens to allow access (valid ten minutes). */
 export async function connectStart(d: SyncDeps, memberId: string, rawProvider: unknown): Promise<{ provider: SyncProvider; authorizationUrl: string; expiresAt: string }> {
   const provider = parseProvider(rawProvider)
-  const cfg = configOf(d, provider)
-  const { verifier, challenge } = newPkce()
-  const state = newState()
-  const expiresAt = new Date(nowOf(d).getTime() + STATE_TTL_MS)
-  await d.store.putState({ state, memberId, provider, codeVerifier: verifier, expiresAt })
-  return { provider, authorizationUrl: authorizationUrl(cfg, state, challenge), expiresAt: expiresAt.toISOString() }
+  const out = await asCalendar(() => d.oauth.start({ ownerId: memberId, provider, returnTo: `/m/calendar?connected=${provider}` }))
+  return { provider, authorizationUrl: out.authorizationUrl, expiresAt: out.expiresAt.toISOString() }
 }
 
 /**
- * The callback: the state names the member and provider (one use, ten minutes), the code becomes
- * tokens, sealed on the member's connection (a reconnect replaces the tokens and starts the read
- * over). `signedInAs` must be that member when the browser has a session (a link opened by another
- * signed-in person must not connect their calendar to someone else's account).
+ * After the host stored a sign-in's grant (its `onConnected`): the member's connection to that
+ * provider, new or replaced (a reconnect starts the read over). The tokens stay the host's.
  */
-export async function completeConnect(
-  d: ConnectionsDeps,
-  input: { provider: unknown; state: unknown; code: unknown; signedInAs: string | null },
-): Promise<{ memberId: string; connection: ConnectionDto }> {
-  const provider = parseProvider(input.provider)
-  if (typeof input.state !== 'string' || !input.state) throw new CalendarError('invalid', 'The sign-in answer has no state: start Connect again.')
-  if (typeof input.code !== 'string' || !input.code) throw new CalendarError('invalid', 'The sign-in answer has no code: start Connect again.')
+export async function connectionFromGrant(d: ConnectionsDeps, grant: OAuthGrant): Promise<ConnectionDto> {
+  const provider = parseProvider(grant.provider)
   const at = nowOf(d)
-  const st = await d.store.takeState(input.state, at)
-  if (!st || st.provider !== provider) throw new CalendarError('invalid', 'This connect link expired or was used already: start Connect again.')
-  if (input.signedInAs !== null && input.signedInAs !== st.memberId) {
-    throw new CalendarError('forbidden', 'This connect was started by someone else: sign in as that person, or start Connect yourself.')
-  }
-  const cfg = configOf(d, provider)
-  const tokens = await exchangeCode(cfg, input.code, st.codeVerifier, d.fetch, at)
-  const accountEmail = provider === 'google' ? emailFromIdToken(tokens.idToken) : await graphAccountEmail(tokens.accessToken, d.fetch)
-  const existing = (await d.store.connectionsOf(st.memberId)).find((c) => c.provider === provider)
-  const id = existing?.id ?? (d.newId ? d.newId() : randomUUID())
+  const existing = (await d.store.connectionsOf(grant.ownerId)).find((c) => c.provider === provider)
+  const id = existing?.id ?? grant.id
   await d.store.saveConnection({
     id,
-    memberId: st.memberId,
+    memberId: grant.ownerId,
     provider,
-    accountEmail,
-    refreshTokenSealed: d.seal.seal(tokens.refreshToken, id, 'refresh'),
-    accessTokenSealed: d.seal.seal(tokens.accessToken, id, 'access'),
-    accessExpiresAt: tokens.expiresAt,
+    accountEmail: grant.accountEmail,
+    refreshTokenSealed: null,
+    accessTokenSealed: null,
+    accessExpiresAt: null,
     syncCursor: null,
     status: 'active',
     lastSyncAt: null,
@@ -112,9 +79,34 @@ export async function completeConnect(
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,
   })
-  await d.audit({ type: 'calendar.sync_connected', principalId: st.memberId, payload: { id, provider, reconnect: existing !== undefined } })
-  const connection = (await listConnections(d, st.memberId)).find((c) => c.id === id)!
-  return { memberId: st.memberId, connection }
+  await d.audit({ type: 'calendar.sync_connected', principalId: grant.ownerId, payload: { id, provider, reconnect: existing !== undefined } })
+  return (await listConnections(d, grant.ownerId)).find((c) => c.id === id)!
+}
+
+/**
+ * Moves the tokens calendar stored itself before the host service (calendar_connections, sealed
+ * with calendar's own key) into host grants, once per connection: same id, same scopes, no
+ * reconnect. The calendar columns are left as they are (an older release rolled back to still
+ * reads them); a later contract migration clears them. Returns how many were moved.
+ */
+export async function importLegacyTokens(d: SyncDeps, legacySeal: TokenSeal): Promise<number> {
+  let moved = 0
+  for (const c of await d.store.connectionsWithLegacyTokens()) {
+    if (await d.oauth.grant(c.memberId, c.provider)) continue
+    const result = await d.oauth.importGrant({
+      id: c.id,
+      ownerId: c.memberId,
+      provider: c.provider,
+      scopes: LEGACY_GRANTED_SCOPES[c.provider],
+      accountEmail: c.accountEmail,
+      refreshToken: legacySeal.open(c.refreshTokenSealed!, c.id, 'refresh'),
+      accessToken: c.accessTokenSealed ? legacySeal.open(c.accessTokenSealed, c.id, 'access') : null,
+      accessExpiresAt: c.accessExpiresAt,
+      createdAt: c.createdAt,
+    })
+    if (result === 'imported') moved++
+  }
+  return moved
 }
 
 async function own(d: SyncDeps, memberId: string, rawProvider: unknown) {
@@ -127,7 +119,9 @@ async function own(d: SyncDeps, memberId: string, rawProvider: unknown) {
 /** Stops sync; the events stay in the calendar as local copies. Tokens are deleted with the row. */
 export async function disconnect(d: ConnectionsDeps, memberId: string, rawProvider: unknown): Promise<{ provider: SyncProvider; disconnected: true }> {
   const c = await own(d, memberId, rawProvider)
+  // The connection (and any pre-host tokens on it) first, so nothing is moved back on the next start.
   await d.store.deleteConnection(c.id)
+  await asCalendar(() => d.oauth.disconnect(memberId, c.provider))
   await d.audit({ type: 'calendar.sync_disconnected', principalId: memberId, payload: { id: c.id, provider: c.provider } })
   return { provider: c.provider, disconnected: true }
 }

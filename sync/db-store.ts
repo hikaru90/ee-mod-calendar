@@ -1,5 +1,5 @@
 import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import { calendarConnections, calendarEvents, calendarOauthStates, calendarSyncOutbox } from '$lib/server/db/calendar.schema'
 import type { AppDatabase } from '$lib/server/db/context'
 
@@ -22,6 +22,9 @@ export function dbSyncStore(db: AppDatabase): SyncStore {
     async connection(id) {
       const [r] = await db.select().from(calendarConnections).where(eq(calendarConnections.id, id)).limit(1)
       return (r as ConnectionRow | undefined) ?? null
+    },
+    async connectionsWithLegacyTokens() {
+      return (await db.select().from(calendarConnections).where(isNotNull(calendarConnections.refreshTokenSealed))) as ConnectionRow[]
     },
     async dueConnections(limit) {
       return (await db

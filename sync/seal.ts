@@ -6,6 +6,9 @@ import { decryptEnvelope, encryptEnvelope } from '$lib/server/crypto/envelope'
  * key derived for this purpose only from the instance TENANT_MASTER_KEY (like repos' token seal),
  * so the background sync can open it without a person's session. The AAD binds a value to its
  * connection and column: a sealed token can't be moved to another row.
+ *
+ * Since the host OAuth service (plan/phase-seo-modules.md S5) only opening is used: the tokens
+ * calendar sealed before it are moved into host grants (`importLegacyTokens`).
  */
 
 const PURPOSE = 'calendar-oauth-token'

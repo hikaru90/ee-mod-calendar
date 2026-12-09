@@ -136,7 +136,7 @@ export const load = (async ({ locals, url }) => {
       weekNumbers,
       reminderMinutes: reminder,
       // Google / Microsoft sync (K5/K6): calendar.connections_list.
-      sync: { connections, providers: providerStatus(sync.env), connected: url.searchParams.get('connected') },
+      sync: { connections, providers: await providerStatus(sync), connected: url.searchParams.get('connected') },
       timeZones: zoneList(),
       availability: { selected, days: availabilityDays, people },
       proposals,

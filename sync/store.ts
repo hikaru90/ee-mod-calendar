@@ -1,13 +1,17 @@
 import type { EventRow } from '../store'
 import type { SyncProvider } from './oauth'
 
-/** A member's connected calendar (calendar_connections). Tokens are sealed. */
+/**
+ * A member's connected calendar (calendar_connections). Its tokens are the host OAuth service's
+ * (oauth_grants, plan/phase-seo-modules.md S5); the token columns hold only what calendar sealed
+ * itself before that, moved into the host by `importLegacyTokens` (null for connections made since).
+ */
 export type ConnectionRow = {
   id: string
   memberId: string
   provider: SyncProvider
   accountEmail: string | null
-  refreshTokenSealed: string
+  refreshTokenSealed: string | null
   accessTokenSealed: string | null
   accessExpiresAt: Date | null
   /** JSON of the provider cursor (providers.ts Cursor), null = never read / start over. */
@@ -53,6 +57,8 @@ export type SyncEventPatch = Partial<
 export type SyncStore = {
   connectionsOf(memberId: string): Promise<ConnectionRow[]>
   connection(id: string): Promise<ConnectionRow | null>
+  /** Connections that still carry tokens calendar sealed itself (before the host OAuth service). */
+  connectionsWithLegacyTokens(): Promise<ConnectionRow[]>
   /** Active connections, least recently synced first (a bounded pass takes the first `limit`). */
   dueConnections(limit: number): Promise<ConnectionRow[]>
   /** Inserts, or replaces the tokens of the member's connection to that provider (a reconnect); returns its id. */
@@ -92,6 +98,9 @@ export function memorySyncStore(): SyncStore & { events: Map<string, SyncedEvent
     },
     async connection(id) {
       return connections.get(id) ?? null
+    },
+    async connectionsWithLegacyTokens() {
+      return [...connections.values()].filter((c) => c.refreshTokenSealed !== null)
     },
     async dueConnections(limit) {
       return [...connections.values()]

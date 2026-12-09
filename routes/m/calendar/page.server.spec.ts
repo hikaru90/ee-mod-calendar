@@ -15,7 +15,7 @@ vi.mock('../../../mail-live', () => ({
 }))
 vi.mock('../../../sync/live', async () => {
   const { memorySyncStore } = await import('../../../sync/store')
-  return { syncDeps: async () => ({ store: memorySyncStore(), env: {} }) }
+  return { syncDeps: async () => ({ store: memorySyncStore(), oauth: { providers: async () => [] } }) }
 })
 
 import {

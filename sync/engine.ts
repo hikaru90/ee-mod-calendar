@@ -1,8 +1,8 @@
 import type { EventRow } from '../store'
-import type { TokenSeal } from './seal'
 import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
 import { randomUUID } from 'node:crypto'
-import { oauthConfig, refreshAccess, type Fetch, type OAuthConfig, type SyncProvider } from './oauth'
+import type { OAuthClient } from '$lib/server/oauth'
+import { asCalendar, type Fetch, type SyncProvider } from './oauth'
 import {
   CursorExpired,
   RemoteChanged,
@@ -34,8 +34,6 @@ export const MAX_OUTBOX = 50
 /** Connections per pass, and how often each is pulled (polling; provider push channels are v2). */
 export const PASS_CONNECTIONS = 20
 export const POLL_EVERY_MS = 3 * 60_000
-/** An access token is refreshed this long before it expires. */
-const EXPIRY_SLACK_MS = 60_000
 
 export type ConflictLog = {
   connectionId: string
@@ -48,10 +46,9 @@ export type ConflictLog = {
 
 export type SyncDeps = {
   store: SyncStore
-  seal: TokenSeal
+  /** The host OAuth service's client for Calendar (sign-in, sealed tokens, refresh). */
+  oauth: OAuthClient
   fetch: Fetch
-  env: Record<string, string | undefined>
-  origin: string
   /** The member's zone (all-day events from a provider carry none). */
   zoneOf: (memberId: string) => Promise<string>
   conflict: (entry: ConflictLog) => Promise<void>
@@ -63,10 +60,6 @@ export type SyncDeps = {
 const nowOf = (d: SyncDeps) => (d.now ? d.now() : new Date())
 const idOf = (d: SyncDeps) => (d.newId ? d.newId() : randomUUID())
 const apiOf = (d: SyncDeps, p: SyncProvider) => (d.api ? d.api(p) : providerApi(p, d.fetch))
-
-export function configOf(d: SyncDeps, p: SyncProvider): OAuthConfig {
-  return oauthConfig(p, d.env, d.origin)
-}
 
 /** Which side wins: the newer change; a side without a stamp loses to one with. */
 export function resolveConflict(localUpdatedAt: Date | null, remoteUpdatedAt: Date | null): 'local' | 'remote' {
@@ -82,21 +75,9 @@ export function parseCursor(raw: string | null): Cursor {
   return c
 }
 
-/** A valid access token for the connection (refreshed and re-sealed when due). */
+/** A valid access token for the connection: the host keeps, refreshes and re-seals it (S5). */
 export async function accessToken(d: SyncDeps, c: ConnectionRow): Promise<string> {
-  const at = nowOf(d)
-  if (c.accessTokenSealed && c.accessExpiresAt && c.accessExpiresAt.getTime() - EXPIRY_SLACK_MS > at.getTime()) {
-    return d.seal.open(c.accessTokenSealed, c.id, 'access')
-  }
-  const refresh = d.seal.open(c.refreshTokenSealed, c.id, 'refresh')
-  const t = await refreshAccess(configOf(d, c.provider), refresh, d.fetch, at)
-  await d.store.updateConnection(c.id, {
-    accessTokenSealed: d.seal.seal(t.accessToken, c.id, 'access'),
-    accessExpiresAt: t.expiresAt,
-    ...(t.refreshToken ? { refreshTokenSealed: d.seal.seal(t.refreshToken, c.id, 'refresh') } : {}),
-    updatedAt: at,
-  })
-  return t.accessToken
+  return asCalendar(() => d.oauth.accessToken(c.memberId, c.provider))
 }
 
 const outgoing = (e: EventRow): OutgoingEvent => ({

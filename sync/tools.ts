@@ -39,7 +39,7 @@ export function createCalendarSyncTools(opts: {
       handler: async (ctx, input) => {
         none.parse(input)
         const d = await opts.deps()
-        return { connections: await listConnections(d, await person(ctx)), providers: providerStatus(d.env) }
+        return { connections: await listConnections(d, await person(ctx)), providers: await providerStatus(d) }
       },
     },
     {
