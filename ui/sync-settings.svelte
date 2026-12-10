@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { ShownError } from '$lib/errors/agent-report'
@@ -84,7 +85,7 @@
       {:else}
         <p class="text-xs text-muted-foreground">
           {m.calendar_sync_not_configured()}
-          <a class="underline underline-offset-2 hover:text-foreground" href="/settings/sign-in-apps">{m.settings_sign_in_apps_title()}</a>
+          <a class="underline underline-offset-2 hover:text-foreground" href={resolve('/settings/sign-in-apps')}>{m.settings_sign_in_apps_title()}</a>
         </p>
       {/if}
     </div>
