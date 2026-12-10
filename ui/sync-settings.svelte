@@ -83,7 +83,8 @@
         </form>
       {:else}
         <p class="text-xs text-muted-foreground">
-          {m.calendar_sync_not_configured({ settings: p.missing.join(', ') })}
+          {m.calendar_sync_not_configured()}
+          <a class="underline underline-offset-2 hover:text-foreground" href="/settings/sign-in-apps">{m.settings_sign_in_apps_title()}</a>
         </p>
       {/if}
     </div>
