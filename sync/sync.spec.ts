@@ -59,6 +59,7 @@ function setup(opts: { env?: Record<string, string | undefined>; handlers?: Hand
     seal: hostSeal,
     fetch: f,
     env: opts.env ?? ENV,
+    apps: { read: async () => null },
     origin: 'https://os.example.com',
     isActive: async () => true,
     now: () => clock,
@@ -158,14 +159,13 @@ const isList = (c: Call) => c.method === 'GET' && c.url.origin + c.url.pathname 
 const emptyGoogleList: Handler = (c) => (isList(c) ? json(200, { items: [], nextSyncToken: 'sync-0' }) : null)
 
 describe('not configured', () => {
-  it('connect fails loud naming the missing settings, and the status lists them', async () => {
+  it('connect fails loud pointing to Settings → Sign-in apps, and the status lists the missing settings', async () => {
     const { deps } = setup({ env: { GOOGLE_OAUTH_CLIENT_ID: 'gid' } })
     const err = await connectStart(deps, 'ana', 'google').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(CalendarError)
     expect((err as CalendarError).code).toBe('not_configured')
-    expect((err as Error).message).toContain('not configured')
-    expect((err as Error).message).toContain('GOOGLE_OAUTH_CLIENT_SECRET')
-    await expect(connectStart(deps, 'ana', 'microsoft')).rejects.toThrow(/MICROSOFT_OAUTH_CLIENT_ID, MICROSOFT_OAUTH_CLIENT_SECRET, MICROSOFT_OAUTH_TENANT/)
+    expect((err as Error).message).toBe('Google sign-in is not set up yet: an admin adds it in Settings → Sign-in apps.')
+    await expect(connectStart(deps, 'ana', 'microsoft')).rejects.toThrow(/Microsoft sign-in is not set up yet/)
     expect(await providerStatus(deps)).toEqual([
       { provider: 'google', label: 'Google Calendar', configured: false, missing: ['GOOGLE_OAUTH_CLIENT_SECRET'] },
       expect.objectContaining({ provider: 'microsoft', configured: false }),
@@ -606,7 +606,7 @@ describe('the background pass', () => {
     const out = (await byName['calendar.connections_list']!.handler(human, {})) as { connections: unknown[]; providers: Array<{ configured: boolean }> }
     expect(out.connections).toHaveLength(1)
     expect(out.providers.map((p) => p.configured)).toEqual([true, false])
-    await expect(byName['calendar.connect_start']!.handler(human, { provider: 'microsoft' })).rejects.toThrow(/not configured/)
+    await expect(byName['calendar.connect_start']!.handler(human, { provider: 'microsoft' })).rejects.toThrow(/not set up yet/)
     const agent = { principal: { id: 'bot', kind: 'agent' as const, roles: ['agent' as const] }, requestId: 'r' }
     await expect(byName['calendar.connections_list']!.handler(agent, {})).rejects.toThrow(/Only a person/)
   })
