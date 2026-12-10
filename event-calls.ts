@@ -184,6 +184,8 @@ export type CallEventInput = {
   timeZone: string
   /** The colleagues invited to the call: guests of the event, so it is in their calendars too. */
   memberIds: string[]
+  /** What the host wrote for the meeting: the event's notes. */
+  notes?: string | null
 }
 
 /**
@@ -202,6 +204,7 @@ export async function placeCallEvent(d: CalendarDeps, userId: string, input: Cal
     start: `${start.day}T${start.time}`,
     end: `${end.day}T${end.time}`,
     timeZone: input.timeZone,
+    ...(input.notes ? { notes: input.notes } : {}),
     attendees: input.memberIds.filter((m) => m !== userId).map((memberId) => ({ memberId })),
     callId: input.callId,
   })

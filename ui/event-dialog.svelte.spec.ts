@@ -1,7 +1,7 @@
 import type { EventDraft } from '../form'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { stringify } from 'devalue'
 import { eventFormInput, newDraft, NO_REPEAT, proposalDraft } from '../form'
 import EventDialog from './event-dialog.svelte'
@@ -64,6 +64,7 @@ describe('event-dialog.svelte', () => {
       occurrenceStart: null,
       proposalId: null,
       withCall: false,
+      callLink: null,
       input: {
         title: 'Call with Northwind',
         allDay: false,
@@ -103,7 +104,7 @@ describe('event-dialog.svelte', () => {
     await expect.element(page.getByRole('radio', { name: 'This event' })).toBeChecked()
     await expect.element(page.getByLabelText('Starts')).toHaveValue('2026-11-16')
     expect(page.getByTestId('event-repeat').query()).toBeNull()
-    expect(page.getByTestId('event-guests').query()).toBeNull()
+    expect(page.getByTestId('event-section-who').query()).toBeNull()
     expect(posted()).toMatchObject({ id: 's1', occurrenceStart: '2026-11-16T09:00:00.000Z' })
     expect(posted().input).not.toHaveProperty('rrule')
 
@@ -163,7 +164,7 @@ describe('event-dialog.svelte', () => {
     })
     await expect.element(page.getByRole('heading', { name: 'Appointment from mail' })).toBeInTheDocument()
     await expect.element(page.getByText('Not on your calendar yet. Saving adds it and sends the invitation to the guests outside the company.')).toBeInTheDocument()
-    await expect.element(page.getByTestId('event-external-guest')).toHaveTextContent('Mara Voss <mara@sender.example>')
+    await expect.element(page.getByTestId('event-guest')).toHaveTextContent('Mara Voss <mara@sender.example>')
     await expect.element(page.getByRole('button', { name: 'Save and send invitation' })).toBeInTheDocument()
     expect(posted()).toMatchObject({
       id: null,
@@ -171,8 +172,33 @@ describe('event-dialog.svelte', () => {
       input: { title: 'Call with Mara Voss', start: '2026-11-19T15:00', end: '2026-11-19T15:30', timeZone: 'Europe/Berlin', location: 'https://meet.example/abc' },
     })
     expect(posted().input.attendees).toEqual([{ email: 'mara@sender.example', name: 'Mara Voss' }])
-    await page.getByRole('button', { name: 'Remove' }).click()
+    await page.getByRole('button', { name: 'Remove mara@sender.example' }).click()
     await expect.element(page.getByRole('button', { name: 'Save', exact: true })).toBeInTheDocument()
+  })
+
+  it('the New call layout (round 12-10): who, title, when, where, visibility, notes — in that order; guests by address and notes are posted', async () => {
+    render(EventDialog, {
+      open: true,
+      draft: newDraft({ day: '2026-11-16', time: '14:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
+      members,
+      timeZones,
+    })
+    const order = ['who', 'title', 'when', 'where', 'notes'].map((s) => page.getByTestId(`event-section-${s}`).element())
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(page.getByTestId('event-section-where').element().compareDocumentPosition(page.getByTestId('event-visibility').element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await page.getByRole('textbox', { name: 'Title' }).fill('Kick-off')
+    await page.getByLabelText('Guests (email)').fill('kunde@example.org')
+    await userEvent.keyboard('{Enter}')
+    await page.getByRole('textbox', { name: 'Notes' }).fill('Bring the numbers')
+    await page.getByRole('checkbox', { name: /With a video call/ }).click()
+    await page.getByLabelText('Other call link (Zoom, Teams, Google Meet …)').fill('https://zoom.us/j/1')
+    const out = posted()
+    expect(out.input.notes).toBe('Bring the numbers')
+    expect(out.input.attendees).toEqual([{ email: 'kunde@example.org' }])
+    expect(out.withCall).toBe(true)
+    expect(out.callLink).toBe('https://zoom.us/j/1')
   })
 
   it('a failed save shows the plain sentence with agent instructions', async () => {

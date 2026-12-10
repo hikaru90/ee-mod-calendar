@@ -196,6 +196,8 @@ export function eventFormInput(form: FormData): {
   occurrenceStart: string | null
   proposalId: string | null
   withCall: boolean
+  /** With a video call: another provider's link (null: our own call server). */
+  callLink: string | null
   input: EventInput
 } {
   const allDay = form.get('allDay') === 'on'
@@ -236,6 +238,7 @@ export function eventFormInput(form: FormData): {
     occurrenceStart: one ? text(form, 'occurrenceStart') : null,
     proposalId: proposalId === '' ? null : proposalId,
     withCall: form.get('withCall') === 'on',
+    callLink: text(form, 'callLink').trim() || null,
     input,
   }
 }

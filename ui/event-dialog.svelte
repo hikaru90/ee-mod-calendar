@@ -3,14 +3,14 @@
   import type { ParsedEvent } from '../event-parse'
   import { applyParsed } from '../form'
   import type { MemberOption, Visibility } from '../types'
-  import { untrack } from 'svelte'
+  import { flushSync, untrack } from 'svelte'
   import { deserialize, enhance } from '$app/forms'
   import ErrorNotice from '$lib/components/error-notice.svelte'
   import { Button } from '$lib/components/ui/button'
   import * as Dialog from '$lib/components/ui/dialog'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
-  import { Textarea } from '$lib/components/ui/textarea'
+  import EventFormSections from '$lib/components/event-form/event-form-sections.svelte'
   import type { AgentReport } from '$lib/errors/agent-report'
   import { m } from '$lib/paraglide/messages.js'
   import { WEEKDAYS, type Weekday } from '../recurrence'
@@ -24,6 +24,9 @@
    * a repeating event it asks first: this event or all events (the date
    * fields follow the choice). Guests of someone else's event see it read
    * only. Nothing is saved until Save.
+   * Round 12-10: the form is the shared event form New call uses too (who,
+   * title, when, where, notes): guests outside by address for any new event,
+   * colleagues from a searchable list; the video call is a choice under where.
    * K3: a video call on the event — "With a video call" for a new one, Add a
    * video call / Remove call on a saved one, and Join (guests too).
    */
@@ -77,6 +80,14 @@
   let external = $state([...start.externalGuests])
   let confirmDelete = $state(false)
   let withCall = $state(false)
+  /** With a video call: another provider's link instead of ours (empty: our own call). */
+  let callLink = $state('')
+  let sections = $state<ReturnType<typeof EventFormSections> | null>(null)
+  /** An address still typed in the guest field is a guest too: in the list (and the posted form) before Save posts. */
+  function takeTypedGuests() {
+    sections?.commitGuests()
+    flushSync()
+  }
 
   /** "Describe the event" (wish baf740d2): what the person said or typed, Jev's fill-in, its failure. */
   let description = $state('')
@@ -264,6 +275,7 @@
         action="?/save"
         class="grid gap-4"
         data-testid="event-form"
+        onsubmitcapture={takeTypedGuests}
         use:enhance={saved}
       >
         {#if start.id}<input type="hidden" name="id" value={start.id} />{/if}
@@ -272,284 +284,253 @@
             name="proposalId"
             value={start.proposalId}
           />{/if}
-        {#if start.inSeries}
-          <input type="hidden" name="scope" value={scope} />
-          <input type="hidden" name="occurrenceStart" value={start.occurrenceStart} />
-          <fieldset class="grid gap-1.5">
-            <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_scope_legend()}</legend>
-            <div class="flex flex-wrap gap-4 text-sm">
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="scopeChoice"
-                  value="one"
-                  checked={scope === 'one'}
-                  onchange={() => pickScope('one')}
-                />
-                {m.calendar_dialog_scope_one()}
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="scopeChoice"
-                  value="all"
-                  checked={scope === 'all'}
-                  onchange={() => pickScope('all')}
-                />
-                {m.calendar_dialog_scope_all()}
-              </label>
-            </div>
-            {#if scope === 'all'}
-              <p class="text-xs text-muted-foreground">
-                {m.calendar_dialog_scope_all_hint()}
-              </p>
+        <EventFormSections
+          bind:this={sections}
+          idPrefix="event"
+          people={members}
+          bind:emails={external}
+          bind:memberIds={guests}
+          guestHint={m.calendar_dialog_guests_hint()}
+          who={!forOne}
+          bind:title={f.title}
+          titleLabel={m.calendar_label_title()}
+          titleRequired
+          titleMax={CALENDAR_LIMITS.title}
+          bind:notes={f.notes}
+          notesMax={CALENDAR_LIMITS.notes}
+          names={{ title: 'title', notes: 'notes', member: 'guest', email: 'guestEmail', emailName: 'guestEmailName' }}
+        >
+          {#snippet before()}
+            {#if start.inSeries}
+              <input type="hidden" name="scope" value={scope} />
+              <input type="hidden" name="occurrenceStart" value={start.occurrenceStart} />
+              <fieldset class="grid gap-1.5">
+                <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_scope_legend()}</legend>
+                <div class="flex flex-wrap gap-4 text-sm">
+                  <label class="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="scopeChoice"
+                      value="one"
+                      checked={scope === 'one'}
+                      onchange={() => pickScope('one')}
+                    />
+                    {m.calendar_dialog_scope_one()}
+                  </label>
+                  <label class="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="scopeChoice"
+                      value="all"
+                      checked={scope === 'all'}
+                      onchange={() => pickScope('all')}
+                    />
+                    {m.calendar_dialog_scope_all()}
+                  </label>
+                </div>
+                {#if scope === 'all'}
+                  <p class="text-xs text-muted-foreground">
+                    {m.calendar_dialog_scope_all_hint()}
+                  </p>
+                {/if}
+              </fieldset>
             {/if}
-          </fieldset>
-        {/if}
-
-        <div class="grid gap-1.5">
-          <Label for="event-title">{m.calendar_label_title()}</Label>
-          <Input
-            id="event-title"
-            name="title"
-            required
-            maxlength={CALENDAR_LIMITS.title}
-            bind:value={f.title}
-          />
-        </div>
-
-        <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="allDay" bind:checked={f.allDay} />
-          {m.calendar_all_day()}
-        </label>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div class="grid gap-1.5">
-            <Label for="event-start-day">{m.calendar_dialog_starts()}</Label>
-            <Input
-              id="event-start-day"
-              name="startDay"
-              type="date"
-              required
-              bind:value={f.startDay}
-            />
-          </div>
-          {#if !f.allDay}
-            <div class="grid gap-1.5">
-              <Label for="event-start-time">{m.calendar_dialog_start_time()}</Label>
-              <Input
-                id="event-start-time"
-                name="startTime"
-                type="time"
-                required
-                bind:value={f.startTime}
-              />
-            </div>
-          {/if}
-          <div class="grid gap-1.5">
-            <Label for="event-end-day">{m.calendar_dialog_ends()}</Label>
-            <Input id="event-end-day" name="endDay" type="date" required bind:value={f.endDay} />
-          </div>
-          {#if !f.allDay}
-            <div class="grid gap-1.5">
-              <Label for="event-end-time">{m.calendar_dialog_end_time()}</Label>
-              <Input
-                id="event-end-time"
-                name="endTime"
-                type="time"
-                required
-                bind:value={f.endTime}
-              />
-            </div>
-          {/if}
-        </div>
-
-        <div class="grid gap-1.5">
-          <Label for="event-zone">{m.calendar_label_time_zone()}</Label>
-          <select id="event-zone" name="timeZone" class={selectClass} bind:value={f.timeZone}>
-            {#each zones as zone (zone)}<option value={zone}>{zone.replaceAll('_', ' ')}</option
-              >{/each}
-          </select>
-        </div>
-
-        <div class="grid gap-1.5">
-          <Label for="event-location">{m.calendar_dialog_location()}</Label>
-          <Input
-            id="event-location"
-            name="location"
-            maxlength={CALENDAR_LIMITS.location}
-            placeholder={m.calendar_dialog_location_placeholder()}
-            bind:value={f.location}
-          />
-        </div>
-
-        {#if !forOne}
-          <fieldset class="grid gap-2" data-testid="event-repeat">
-            <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_repeat()}</legend>
-            <select name="repeat" aria-label={m.calendar_dialog_repeat()} class={selectClass} bind:value={repeatChoice}>
-              <option value="none">{m.calendar_dialog_repeat_none()}</option>
-              <option value="DAILY">{m.calendar_dialog_repeat_daily()}</option>
-              <option value="WEEKLY">{m.calendar_dialog_repeat_weekly()}</option>
-              <option value="MONTHLY">{m.calendar_dialog_repeat_monthly()}</option>
-              <option value="YEARLY">{m.calendar_dialog_repeat_yearly()}</option>
-              {#if start.repeat.custom}<option value="custom"
-                  >{m.calendar_dialog_repeat_custom({ rule: start.repeat.custom })}</option
-                >{/if}
-            </select>
-            {#if start.repeat.custom}<input
-                type="hidden"
-                name="repeatCustom"
-                value={start.repeat.custom}
-              />{/if}
-            {#if repeatChoice !== 'none' && repeatChoice !== 'custom'}
-              <label class="flex items-center gap-2 text-sm">
-                {m.calendar_dialog_every()}
+          {/snippet}
+          {#snippet whenSection()}
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="allDay" bind:checked={f.allDay} />
+              {m.calendar_all_day()}
+            </label>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="grid gap-1.5">
+                <Label for="event-start-day">{m.calendar_dialog_starts()}</Label>
                 <Input
-                  name="repeatInterval"
-                  type="number"
-                  min="1"
-                  max="999"
-                  class="h-8 w-20"
-                  bind:value={repeat.interval}
-                  aria-label={m.calendar_dialog_repeat_every()}
+                  id="event-start-day"
+                  name="startDay"
+                  type="date"
+                  required
+                  bind:value={f.startDay}
                 />
-                {repeatChoice === 'DAILY'
-                  ? m.calendar_dialog_unit_days()
-                  : repeatChoice === 'WEEKLY'
-                    ? m.calendar_dialog_unit_weeks()
-                    : repeatChoice === 'MONTHLY'
-                      ? m.calendar_dialog_unit_months()
-                      : m.calendar_dialog_unit_years()}
-              </label>
-              {#if repeatChoice === 'WEEKLY'}
-                <div class="flex flex-wrap gap-1.5" role="group" aria-label={m.calendar_dialog_on_days()}>
-                  {#each WEEKDAYS as day, i (day)}
-                    <label
-                      class="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs"
-                    >
-                      <input
-                        type="checkbox"
-                        name="repeatDay"
-                        value={day}
-                        checked={repeat.days.includes(day)}
-                        onchange={(e) => toggleDay(day, e.currentTarget.checked)}
-                        aria-label={WEEKDAY_NAMES[i]()}
-                      />
-                      {WEEKDAY_MIN[i]()}
-                    </label>
-                  {/each}
+              </div>
+              {#if !f.allDay}
+                <div class="grid gap-1.5">
+                  <Label for="event-start-time">{m.calendar_dialog_start_time()}</Label>
+                  <Input
+                    id="event-start-time"
+                    name="startTime"
+                    type="time"
+                    required
+                    bind:value={f.startTime}
+                  />
                 </div>
               {/if}
-              <div class="flex flex-wrap items-center gap-2 text-sm">
-                <select
-                  name="repeatEnd"
-                  aria-label={m.calendar_dialog_ends()}
-                  class="{selectClass} w-auto"
-                  bind:value={repeat.end}
-                >
-                  <option value="never">{m.calendar_dialog_never_ends()}</option>
-                  <option value="on">{m.calendar_dialog_ends_on()}</option>
-                  <option value="after">{m.calendar_dialog_ends_after()}</option>
-                </select>
-                {#if repeat.end === 'on'}
-                  <Input
-                    name="repeatUntil"
-                    type="date"
-                    required
-                    class="h-9 w-auto"
-                    bind:value={repeat.until}
-                    aria-label={m.calendar_dialog_last_day()}
-                  />
-                {:else if repeat.end === 'after'}
-                  <Input
-                    name="repeatCount"
-                    type="number"
-                    min="1"
-                    max="1000"
-                    required
-                    class="h-9 w-20"
-                    bind:value={repeat.count}
-                    aria-label={m.calendar_dialog_times()}
-                  /> {m.calendar_dialog_times_suffix()}
-                {/if}
+              <div class="grid gap-1.5">
+                <Label for="event-end-day">{m.calendar_dialog_ends()}</Label>
+                <Input id="event-end-day" name="endDay" type="date" required bind:value={f.endDay} />
               </div>
+              {#if !f.allDay}
+                <div class="grid gap-1.5">
+                  <Label for="event-end-time">{m.calendar_dialog_end_time()}</Label>
+                  <Input
+                    id="event-end-time"
+                    name="endTime"
+                    type="time"
+                    required
+                    bind:value={f.endTime}
+                  />
+                </div>
+              {/if}
+            </div>
+            <div class="grid gap-1.5">
+              <Label for="event-zone">{m.calendar_label_time_zone()}</Label>
+              <select id="event-zone" name="timeZone" class={selectClass} bind:value={f.timeZone}>
+                {#each zones as zone (zone)}<option value={zone}>{zone.replaceAll('_', ' ')}</option
+                  >{/each}
+              </select>
+            </div>
+            {#if !forOne}
+              <fieldset class="grid gap-2" data-testid="event-repeat">
+                <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_repeat()}</legend>
+                <select name="repeat" aria-label={m.calendar_dialog_repeat()} class={selectClass} bind:value={repeatChoice}>
+                  <option value="none">{m.calendar_dialog_repeat_none()}</option>
+                  <option value="DAILY">{m.calendar_dialog_repeat_daily()}</option>
+                  <option value="WEEKLY">{m.calendar_dialog_repeat_weekly()}</option>
+                  <option value="MONTHLY">{m.calendar_dialog_repeat_monthly()}</option>
+                  <option value="YEARLY">{m.calendar_dialog_repeat_yearly()}</option>
+                  {#if start.repeat.custom}<option value="custom"
+                      >{m.calendar_dialog_repeat_custom({ rule: start.repeat.custom })}</option
+                    >{/if}
+                </select>
+                {#if start.repeat.custom}<input
+                    type="hidden"
+                    name="repeatCustom"
+                    value={start.repeat.custom}
+                  />{/if}
+                {#if repeatChoice !== 'none' && repeatChoice !== 'custom'}
+                  <label class="flex items-center gap-2 text-sm">
+                    {m.calendar_dialog_every()}
+                    <Input
+                      name="repeatInterval"
+                      type="number"
+                      min="1"
+                      max="999"
+                      class="h-8 w-20"
+                      bind:value={repeat.interval}
+                      aria-label={m.calendar_dialog_repeat_every()}
+                    />
+                    {repeatChoice === 'DAILY'
+                      ? m.calendar_dialog_unit_days()
+                      : repeatChoice === 'WEEKLY'
+                        ? m.calendar_dialog_unit_weeks()
+                        : repeatChoice === 'MONTHLY'
+                          ? m.calendar_dialog_unit_months()
+                          : m.calendar_dialog_unit_years()}
+                  </label>
+                  {#if repeatChoice === 'WEEKLY'}
+                    <div class="flex flex-wrap gap-1.5" role="group" aria-label={m.calendar_dialog_on_days()}>
+                      {#each WEEKDAYS as day, i (day)}
+                        <label
+                          class="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            name="repeatDay"
+                            value={day}
+                            checked={repeat.days.includes(day)}
+                            onchange={(e) => toggleDay(day, e.currentTarget.checked)}
+                            aria-label={WEEKDAY_NAMES[i]()}
+                          />
+                          {WEEKDAY_MIN[i]()}
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+                  <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <select
+                      name="repeatEnd"
+                      aria-label={m.calendar_dialog_ends()}
+                      class="{selectClass} w-auto"
+                      bind:value={repeat.end}
+                    >
+                      <option value="never">{m.calendar_dialog_never_ends()}</option>
+                      <option value="on">{m.calendar_dialog_ends_on()}</option>
+                      <option value="after">{m.calendar_dialog_ends_after()}</option>
+                    </select>
+                    {#if repeat.end === 'on'}
+                      <Input
+                        name="repeatUntil"
+                        type="date"
+                        required
+                        class="h-9 w-auto"
+                        bind:value={repeat.until}
+                        aria-label={m.calendar_dialog_last_day()}
+                      />
+                    {:else if repeat.end === 'after'}
+                      <Input
+                        name="repeatCount"
+                        type="number"
+                        min="1"
+                        max="1000"
+                        required
+                        class="h-9 w-20"
+                        bind:value={repeat.count}
+                        aria-label={m.calendar_dialog_times()}
+                      /> {m.calendar_dialog_times_suffix()}
+                    {/if}
+                  </div>
+                {/if}
+              </fieldset>
             {/if}
-          </fieldset>
-        {/if}
-
-        <fieldset class="grid gap-2" data-testid="event-visibility">
-          <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_visibility()}</legend>
-          {#each VISIBILITIES as v (v)}
-            <label class="flex items-start gap-2 text-sm">
-              <input
-                type="radio"
-                name="visibility"
-                value={v}
-                class="mt-1"
-                bind:group={f.visibility}
+          {/snippet}
+          {#snippet whereSection()}
+            <div class="grid gap-1.5">
+              <Label for="event-location">{m.calendar_dialog_location()}</Label>
+              <Input
+                id="event-location"
+                name="location"
+                maxlength={CALENDAR_LIMITS.location}
+                placeholder={m.calendar_dialog_location_placeholder()}
+                bind:value={f.location}
               />
-              <span
-                ><span class="font-medium">{VISIBILITY_COPY[v].label()}</span> —
-                <span class="text-muted-foreground">{VISIBILITY_COPY[v].colleagues()}</span></span
-              >
-            </label>
-          {/each}
-        </fieldset>
-
-        {#if !forOne}
-          <fieldset class="grid gap-2" data-testid="event-guests">
-            <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_guests()}</legend>
-            {#if members.length === 0 && external.length === 0}
-              <p class="text-xs text-muted-foreground">{m.calendar_dialog_no_colleagues()}</p>
+            </div>
+            {#if isNew && !fromMail && !f.allDay && repeatChoice === 'none'}
+              <label class="flex items-start gap-2 text-sm" data-testid="event-with-call">
+                <input type="checkbox" name="withCall" class="mt-1" bind:checked={withCall} />
+                <span
+                  ><span class="font-medium">{m.calendar_call_with()}</span> —
+                  <span class="text-muted-foreground">{m.calendar_call_add_hint()}</span></span
+                >
+              </label>
+              {#if withCall}
+                <div class="grid gap-1.5">
+                  <Label for="event-call-link">{m.calls_form_external_label()}</Label>
+                  <Input id="event-call-link" name="callLink" type="url" placeholder="https://" bind:value={callLink} />
+                  <p class="text-xs text-muted-foreground">{m.calls_form_external_hint()}</p>
+                </div>
+              {/if}
             {/if}
-            <div class="grid max-h-40 gap-1.5 overflow-y-auto sm:grid-cols-2">
-              {#each members as member (member.id)}
-                <label class="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="guest" value={member.id} bind:group={guests} />
-                  {member.name}
+          {/snippet}
+          {#snippet extraSections()}
+            <fieldset class="grid gap-2" data-testid="event-visibility">
+              <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_visibility()}</legend>
+              {#each VISIBILITIES as v (v)}
+                <label class="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="visibility"
+                    value={v}
+                    class="mt-1"
+                    bind:group={f.visibility}
+                  />
+                  <span
+                    ><span class="font-medium">{VISIBILITY_COPY[v].label()}</span> —
+                    <span class="text-muted-foreground">{VISIBILITY_COPY[v].colleagues()}</span></span
+                  >
                 </label>
               {/each}
-            </div>
-            {#each external as g (g.email)}
-              <div
-                class="flex items-center justify-between gap-2 text-sm"
-                data-testid="event-external-guest"
-              >
-                <input type="hidden" name="guestEmail" value={g.email} />
-                <input type="hidden" name="guestEmailName" value={g.name ?? ''} />
-                <span class="min-w-0 truncate">{g.name ? `${g.name} <${g.email}>` : g.email}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onclick={() => (external = external.filter((x) => x.email !== g.email))}
-                  >{m.calendar_dialog_remove()}</Button
-                >
-              </div>
-            {/each}
-          </fieldset>
-        {/if}
-
-        {#if isNew && !fromMail && !f.allDay && repeatChoice === 'none'}
-          <label class="flex items-start gap-2 text-sm" data-testid="event-with-call">
-            <input type="checkbox" name="withCall" class="mt-1" bind:checked={withCall} />
-            <span
-              ><span class="font-medium">{m.calendar_call_with()}</span> —
-              <span class="text-muted-foreground">{m.calendar_call_add_hint()}</span></span
-            >
-          </label>
-        {/if}
-
-        <div class="grid gap-1.5">
-          <Label for="event-notes">{m.calendar_dialog_notes()}</Label>
-          <Textarea
-            id="event-notes"
-            name="notes"
-            rows={3}
-            maxlength={CALENDAR_LIMITS.notes}
-            bind:value={f.notes}
-          />
-        </div>
+            </fieldset>
+          {/snippet}
+        </EventFormSections>
 
         {#if error}<ErrorNotice
             {error}

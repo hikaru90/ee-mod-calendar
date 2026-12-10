@@ -392,6 +392,44 @@ describe('calendar.* tools: reminders and calls', () => {
   })
 })
 
+describe('calendar.create_event with a video call (round 12-10)', () => {
+  it('with_call books the call for the new event (call_link: another provider); notes are kept', async () => {
+    const { f, tools } = await setup()
+    const booked: Array<{ title: string; externalUrl: string | null; guests: string[] }> = []
+    f.deps.calls = {
+      book: async (_userId, input) => {
+        booked.push({ title: input.title, externalUrl: input.externalUrl, guests: input.guests })
+        return { callId: 'call-9', invited: 1 }
+      },
+      canJoin: async () => true,
+      invite: async () => ({ invited: 0 }),
+    }
+    const { event } = (await tools['calendar.create_event'].handler(brainFor('ben'), {
+      title: 'Kick-off',
+      all_day: false,
+      start: '2026-11-18T10:00',
+      end: '2026-11-18T11:00',
+      time_zone: 'Europe/Berlin',
+      notes: 'Bring the numbers',
+      attendees: [{ email: 'kunde@example.org' }],
+      with_call: true,
+      call_link: 'https://zoom.us/j/1',
+    })) as { event: { callId: string; notes: string } }
+    expect(event).toMatchObject({ callId: 'call-9', notes: 'Bring the numbers' })
+    expect(booked).toEqual([{ title: 'Kick-off', externalUrl: 'https://zoom.us/j/1', guests: ['kunde@example.org'] }])
+    await expect(
+      tools['calendar.create_event'].handler(brainFor('ben'), {
+        title: 'X',
+        all_day: false,
+        start: '2026-11-18T10:00',
+        end: '2026-11-18T11:00',
+        time_zone: 'Europe/Berlin',
+        call_link: 'https://zoom.us/j/1',
+      }),
+    ).rejects.toMatchObject({ code: 'invalid' })
+  })
+})
+
 describe('calendar.event_parse (wish baf740d2)', () => {
   function parseTool(seen: Array<{ kind: string; people?: string[] }>) {
     const f = fixture()

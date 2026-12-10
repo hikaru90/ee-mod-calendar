@@ -195,14 +195,14 @@ export const actions = {
     const actor = personActor(locals.user)
     const form = await request.formData()
     return calendarAction('save', 'Saving an event in the calendar', async () => {
-      const { id, occurrenceStart, proposalId, withCall, input } = eventFormInput(form)
+      const { id, occurrenceStart, proposalId, withCall, callLink, input } = eventFormInput(form)
       // An appointment from mail, edited: Save accepts it (the event + the invitation).
       if (proposalId !== null) {
         const out = await acceptProposal(await liveProposalDeps(), actor, proposalId, input)
         return { action: 'save' as const, ok: true, invited: out.invited }
       }
       const d = await liveCalendarDeps()
-      if (id === null && withCall) await createEventWithCall(d, actor, input, {})
+      if (id === null && withCall) await createEventWithCall(d, actor, input, callLink ? { externalUrl: callLink } : {})
       else if (id === null) await createEvent(d, actor, input)
       else await updateEvent(d, actor, id, input, occurrenceStart ? { occurrenceStart } : {})
       return { action: 'save' as const, ok: true }

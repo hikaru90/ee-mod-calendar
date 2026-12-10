@@ -4,7 +4,7 @@ import { actsAsMember } from '$lib/kernel/principals'
 import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
 import { CalendarError } from './errors'
-import { addCall, inviteToCall, removeCall } from './event-calls'
+import { addCall, createEventWithCall, inviteToCall, removeCall } from './event-calls'
 import { EVENT_PARSE_LIMITS, liveEventDecide, parseEventText, type EventDecide } from './event-parse'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
@@ -162,6 +162,20 @@ const eventFields = {
     ),
 }
 const eventInput = z.object(eventFields).strict()
+const createInput = z
+  .object({
+    ...eventFields,
+    with_call: z
+      .boolean()
+      .optional()
+      .describe('book a video call for the event (a timed event that does not repeat, with at least one guest); guests outside get the link by email'),
+    call_link: z
+      .string()
+      .url()
+      .optional()
+      .describe('with with_call: another provider’s link (Zoom, Teams, Meet …) instead of our own call server'),
+  })
+  .strict()
 const updateInput = z
   .object({
     id: z
@@ -478,19 +492,23 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.create_event',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Add an event to the calendar of the person you work for — once or repeating (rrule), with colleagues and people outside as guests. Visibility defaults to their default.',
+        'Add an event to the calendar of the person you work for — title, time, place, notes, once or repeating (rrule), with colleagues and people outside as guests, optionally with a video call (with_call). Visibility defaults to their default.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: { title?: string }) => `Added "${input.title ?? ''}" to the calendar`,
-      inputSchema: eventInput,
+      inputSchema: createInput,
       permission: { roles: ['admin', 'member', 'agent'] },
-      handler: async (ctx, input) => ({
-        event: await createEvent(
-          await deps(),
-          await actorOf(ctx),
-          toEventInput(eventInput.parse(input)),
-        ),
-      }),
+      handler: async (ctx, input) => {
+        const { with_call, call_link, ...fields } = createInput.parse(input)
+        if (call_link !== undefined && !with_call) throw new CalendarError('invalid', 'call_link needs with_call: true')
+        const d = await deps()
+        const actor = await actorOf(ctx)
+        return {
+          event: with_call
+            ? await createEventWithCall(d, actor, toEventInput(fields), { externalUrl: call_link })
+            : await createEvent(d, actor, toEventInput(fields)),
+        }
+      },
     },
     {
       name: 'calendar.update_event',

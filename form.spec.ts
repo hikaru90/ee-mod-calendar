@@ -61,6 +61,7 @@ describe('eventFormInput', () => {
       occurrenceStart: null,
       proposalId: null,
       withCall: false,
+      callLink: null,
       input: {
         title: ' Planning ',
         allDay: false,
@@ -224,6 +225,9 @@ describe('a video call on the event (K3)', () => {
     form.set('title', 'x')
     form.set('withCall', 'on')
     expect(eventFormInput(form).withCall).toBe(true)
+    expect(eventFormInput(form).callLink).toBeNull()
+    form.set('callLink', ' https://zoom.us/j/1 ')
+    expect(eventFormInput(form).callLink).toBe('https://zoom.us/j/1')
     expect(eventFormInput(new FormData()).withCall).toBe(false)
   })
 
