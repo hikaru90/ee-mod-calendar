@@ -2,7 +2,7 @@ import type { OfficialModuleManifestFull } from 'eigen-sdk/official'
 
 export const CALENDAR_MODULE_ID = 'calendar'
 
-/** The agent's writes wait on the company's approval mode (the manifest's approvalGated). */
+/** Every write; all but saving one's own event wait on the company's approval mode (CALENDAR_GATED_TOOLS). */
 export const CALENDAR_WRITE_TOOLS = [
   'calendar.create_event',
   'calendar.update_event',
@@ -20,6 +20,17 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.update_booking_page',
   'calendar.remove_call',
 ] as const
+
+/**
+ * Saving your own event (new or changed, with or without a call) never waits for approval:
+ * the app's Save doesn't, so `ee` and the assistant acting as the person don't either
+ * (owner, 2026-12-11). Deleting, accepting/dismissing invitations, booking pages, calls on
+ * events and the settings still wait on the approval mode.
+ */
+export const CALENDAR_UNGATED_SAVE_TOOLS = ['calendar.create_event', 'calendar.update_event'] as const
+const CALENDAR_GATED_WRITE_TOOLS = CALENDAR_WRITE_TOOLS.filter(
+  (name) => !(CALENDAR_UNGATED_SAVE_TOOLS as readonly string[]).includes(name),
+)
 
 /** Google / Microsoft sync (K5/K6, sync/tools.ts): connecting and disconnecting wait on approval for the agent. */
 export const CALENDAR_SYNC_GATED_TOOLS = ['calendar.connect_start', 'calendar.disconnect'] as const
@@ -53,7 +64,7 @@ export const calendarManifest: OfficialModuleManifestFull = {
   description:
     'Your appointments by day, week and month, and when colleagues are free — busy, out of office or in a company meeting.',
   tools: [...CALENDAR_TOOL_NAMES],
-  approvalGated: [...CALENDAR_WRITE_TOOLS, ...CALENDAR_SYNC_GATED_TOOLS],
+  approvalGated: [...CALENDAR_GATED_WRITE_TOOLS, ...CALENDAR_SYNC_GATED_TOOLS],
   system: true,
   permissions: { roles: ['admin', 'agent'] },
 }

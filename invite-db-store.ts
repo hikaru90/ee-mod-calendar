@@ -36,6 +36,10 @@ export function dbInviteStore(db: CalendarDb): InviteStore {
       const out = await db.update(t).set({ proposalId }).where(eq(t.id, id)).returning({ id: t.id })
       if (out.length === 0) throw new Error(`calendar invite ${id} not found`)
     },
+    async forProposal(proposalId) {
+      const [r] = await db.select().from(t).where(eq(t.proposalId, proposalId)).limit(1)
+      return r ?? null
+    },
     async claimPush(id, changedAt, at) {
       const out = await db
         .update(t)

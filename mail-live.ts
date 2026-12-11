@@ -35,7 +35,9 @@ export function proposalDeps(): Promise<ProposalDeps> {
   depsPromise ??= (async (): Promise<ProposalDeps> => {
     const { calendarDeps } = await import('./live')
     const { dbProposalStore } = await import('./proposal-db-store')
-    return { calendar: await calendarDeps(), proposals: dbProposalStore(calendarDb(calendarContext())), mail: liveMail }
+    const { dbInviteStore } = await import('./invite-db-store')
+    const db = calendarDb(calendarContext())
+    return { calendar: await calendarDeps(), proposals: dbProposalStore(db), mail: liveMail, invites: dbInviteStore(db) }
   })().catch((err) => {
     depsPromise = null
     throw err

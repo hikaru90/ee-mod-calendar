@@ -3,7 +3,8 @@ import type { FreeBusyDto, OccurrenceDto } from './types'
 import { describe, expect, it } from 'vitest'
 import { testBrainPrincipal } from 'eigen-sdk/official/test-kernel'
 import type { ToolContext } from 'eigen-sdk/official'
-import { CALENDAR_TOOL_NAMES, CALENDAR_WRITE_TOOLS } from './manifest'
+import { CALENDAR_TOOL_NAMES, CALENDAR_UNGATED_SAVE_TOOLS, CALENDAR_WRITE_TOOLS, calendarManifest } from './manifest'
+import { memoryInviteStore } from './invite-store'
 import { memoryProposalStore } from './proposal-store'
 import { createEvent, defaultVisibility, listCalendar } from './service'
 import { fixture, timed, user } from './test-fixtures'
@@ -57,6 +58,7 @@ async function setup(opts: { agentPerson?: string | null } = {}) {
   const pdeps: ProposalDeps = {
     calendar: f.deps,
     proposals,
+    invites: memoryInviteStore(),
     mail: {
       personalMail: async (userId, messageId) =>
         userId === 'ana' && messageId === MAIL_ID ? mailRef : null,
@@ -103,7 +105,7 @@ const week = { from: '2026-11-16T00:00:00Z', to: '2026-11-23T00:00:00Z' }
 type ListOut = { from: string; to: string; occurrences: OccurrenceDto[] }
 
 describe('calendar.* tools', () => {
-  it('match the manifest; reads are reads, every write is approval-gated', async () => {
+  it('match the manifest; reads are reads, every write but saving your own event is approval-gated', async () => {
     expect(createCalendarTools().map((t) => t.name)).toEqual([...CALENDAR_TOOL_NAMES])
     const { tools } = await setup()
     for (const name of ['calendar.list', 'calendar.free_busy', 'calendar.proposals'])
@@ -116,6 +118,11 @@ describe('calendar.* tools', () => {
       auditClass: 'external',
       approvalRisk: 'external',
     })
+    // Owner 2026-12-11: saving your own event never waits, like the app's Save.
+    for (const name of CALENDAR_WRITE_TOOLS)
+      expect(calendarManifest.approvalGated?.includes(name)).toBe(
+        !(CALENDAR_UNGATED_SAVE_TOOLS as readonly string[]).includes(name),
+      )
   })
 
   it('create, change one occurrence, change the series, delete one occurrence, delete the series — as the person', async () => {

@@ -1,4 +1,5 @@
 import type { ProposalDeps } from '../../proposals'
+import { memoryInviteStore } from '../../invite-store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindTestPageHost } from 'eigen-sdk/official/test-kernel'
 
@@ -82,6 +83,7 @@ beforeEach(async () => {
   const deps: ProposalDeps = {
     calendar: c.deps,
     proposals,
+    invites: memoryInviteStore(),
     mail: {
       personalMail: async (holder, messageId) =>
         holder === 'ana' && messageId === M2
