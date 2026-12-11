@@ -1,7 +1,7 @@
 import type { ProposalDeps, ProposalMailRef } from '../../../proposals'
 import type { CalendarDeps } from '../../../service'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { bindTestPageHost } from 'eigen-sdk/official/test-kernel'
+import { bindTestHost, bindTestPageHost, TestActivations, TestToolRegistry } from 'eigen-sdk/official/test-kernel'
 
 const live = vi.hoisted(() => ({
   deps: null as CalendarDeps | null,
@@ -13,24 +13,6 @@ vi.mock('../../../live', () => ({
 }))
 vi.mock('../../../mail-live', () => ({
   proposalDeps: async () => live.proposals,
-}))
-// Save runs calendar.create_event / update_event as the person: a registry over the same deps.
-vi.mock('$lib/server/boot', async () => {
-  const { createCalendarTools } = await import('../../../tools')
-  const tools = new Map(
-    createCalendarTools({ deps: async () => live.deps!, proposalDeps: async () => live.proposals! }).map((t) => [t.name, t]),
-  )
-  return {
-    appKernel: async () => ({
-      registry: {
-        execute: (name: string, input: unknown, ctx: never) => tools.get(name)!.handler(ctx, input),
-      },
-    }),
-  }
-})
-vi.mock('$lib/server/auth/user-role', () => ({
-  getUserRole: async () => 'member',
-  kernelRolesFor: () => ['member'],
 }))
 vi.mock('../../../sync/live', async () => {
   const { memorySyncStore } = await import('../../../sync/store')
@@ -51,8 +33,19 @@ import {
 import { fixture, timed, user } from '../../../test-fixtures'
 import { actions, load } from './+page.server'
 
-// The page's error shape comes from the SDK's page host (the core's in the app).
-bindTestPageHost()
+// The page's error shape comes from the SDK's page host (the core's in the app). Save runs
+// calendar.create_event / update_event as the person through the host: a registry over the same deps,
+// checking role and input as the core's does; every signed-in id here is a member.
+bindTestHost()
+const { createCalendarTools } = await import('../../../tools')
+const activations = new TestActivations()
+await activations.set('calendar', true)
+const registry = new TestToolRegistry({ activations })
+for (const t of createCalendarTools({ deps: async () => live.deps!, proposalDeps: async () => live.proposals! })) registry.register(t)
+bindTestPageHost({
+  member: async (userId) => ({ id: userId, role: 'member', roles: ['member'], admin: false }),
+  run: (tool, input, call) => registry.execute(tool, input, call),
+})
 
 const MAIL = '10000000-0000-4000-8000-000000000001'
 const PROPOSAL = '30000000-0000-4000-8000-000000000001'

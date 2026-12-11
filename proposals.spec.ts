@@ -201,7 +201,7 @@ describe('accepting', () => {
     expect(unfolded).toContain('ATTENDEE;CN=Mara Voss;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:mara@sender.example')
     expect(await proposalForMail(s.deps, user('ana'), MAIL_ID)).toMatchObject({ state: 'accepted', eventId: out.event.id })
     expect(await openProposals(s.deps, user('ana'))).toEqual([])
-    expect(s.events.at(-1)).toEqual({ type: 'calendar.proposal_accepted', principalId: 'ana', payload: { id: p.id, eventId: out.event.id, invited: 1, edited: false } })
+    expect(s.events.at(-1)).toEqual({ type: 'calendar.proposal_accepted', principalId: 'ana', payload: { id: p.id, eventId: out.event.id, invited: 1, edited: false, answered: false } })
   })
 
   it('with the dialog’s changes: those fields, the guests as edited (only external guests get the mail)', async () => {
