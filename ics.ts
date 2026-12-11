@@ -1,5 +1,5 @@
 /**
- * The iCalendar invitation (plan/calendar.md §5, K4): an iMIP REQUEST
+ * The iCalendar invitation (plan/calendar.md §5, K4): an iMIP REQUEST, and the REPLY to one received
  * (RFC 5545 + RFC 5546 + RFC 6047) for guests outside the company. Times are
  * UTC (`…Z`), so no VTIMEZONE is needed and every client shows them in its
  * own zone. Pure.
@@ -62,6 +62,45 @@ function fold(line: string): string {
   }
   out.push(current)
   return out.join(`${CRLF} `)
+}
+
+/** The answer to an invitation someone sent (RFC 5546 §3.2.3): its UID, SEQUENCE and RECURRENCE-ID, the attendee's PARTSTAT. */
+export type InvitationReply = {
+  uid: string
+  /** The occurrence it answers, an instant (ISO); '' for the whole event or series. */
+  recurrenceId: string
+  sequence: number
+  stamp: Date
+  start: Date
+  end: Date
+  summary: string
+  organizer: InvitationPerson
+  attendee: InvitationPerson
+  answer: 'ACCEPTED' | 'DECLINED'
+}
+
+export function replyIcs(r: InvitationReply): string {
+  if (r.uid.trim() === '') throw new Error('invitation reply: the invitation has no UID')
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//eigenEnterprise//Calendar//EN',
+    'METHOD:REPLY',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${r.uid}`,
+    ...(r.recurrenceId === '' ? [] : [`RECURRENCE-ID:${utc(new Date(r.recurrenceId))}`]),
+    `SEQUENCE:${r.sequence}`,
+    `DTSTAMP:${utc(r.stamp)}`,
+    `DTSTART:${utc(r.start)}`,
+    `DTEND:${utc(r.end)}`,
+    `SUMMARY:${text(r.summary)}`,
+    `ORGANIZER${cn(r.organizer)}:${mailto(r.organizer.address)}`,
+    `ATTENDEE${cn(r.attendee)};PARTSTAT=${r.answer}:${mailto(r.attendee.address)}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ]
+  return lines.map(fold).join(CRLF) + CRLF
 }
 
 export function invitationIcs(e: InvitationEvent): string {

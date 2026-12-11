@@ -46,7 +46,7 @@ import { CALENDAR_LIMITS, REMINDER_CHOICES, VISIBILITIES, WEEK_VIEWS } from './t
  * The writes (create / change / delete an event, a series or one occurrence;
  * accept or dismiss an appointment found in mail; the default visibility) are
  * the /m/calendar dialog's and the inbox's actions — the same service calls,
- * as the same person, never more; they wait on the company's approval mode.
+ * as the same person, never more; all but saving an event wait on the company's approval mode.
  */
 
 export type CalendarToolDeps = {
@@ -313,6 +313,38 @@ function toEventInput(i: EventFields): EventInput {
   return out
 }
 
+/**
+ * The dialog's event (form.ts) as calendar.create_event / update_event take it — the reverse of
+ * toEventInput, so /m/calendar's Save runs the same registry tool as `ee` and the agent. Unset
+ * fields and an empty visibility (= the person's default) are left out.
+ */
+export function eventToolFields(input: EventInput): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const keys = [
+    ['title', 'title'],
+    ['allDay', 'all_day'],
+    ['start', 'start'],
+    ['end', 'end'],
+    ['timeZone', 'time_zone'],
+    ['location', 'location'],
+    ['notes', 'notes'],
+    ['rrule', 'rrule'],
+  ] as const
+  for (const [from, to] of keys) if (input[from] !== undefined) out[to] = input[from]
+  if (input.visibility !== undefined && input.visibility !== '') out.visibility = input.visibility
+  if (Array.isArray(input.attendees))
+    out.attendees = (input.attendees as Array<Record<string, unknown>>).map((g) =>
+      typeof g.memberId === 'string'
+        ? { member_id: g.memberId, ...(g.role === undefined ? {} : { role: g.role }) }
+        : {
+            email: g.email,
+            ...(g.name === undefined ? {} : { name: g.name }),
+            ...(g.role === undefined ? {} : { role: g.role }),
+          },
+    )
+  return out
+}
+
 async function liveDeps(): Promise<CalendarDeps> {
   const { calendarDeps } = await import('./live')
   return calendarDeps()
@@ -559,7 +591,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.accept_proposal',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Accept an appointment found in the person’s mail (calendar.proposals): it goes on their calendar and the people outside get an invitation from their mailbox. Optionally with the event as edited.',
+        'Accept an appointment found in the person’s mail (calendar.proposals): it goes on their calendar and the people outside get an invitation from their mailbox; when it came as a calendar invitation, its organiser gets the answer "accepted" instead. Optionally with the event as edited.',
       auditClass: 'external',
       approvalRisk: 'external',
       activity: (input: { proposal_id?: string }) =>
@@ -579,9 +611,10 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
     {
       name: 'calendar.dismiss_proposal',
       module: CALENDAR_MODULE_ID,
-      summary: 'Dismiss an appointment found in the person’s mail: nothing is added or sent.',
-      auditClass: 'mutate',
-      approvalRisk: 'internal',
+      summary:
+        'Dismiss an appointment found in the person’s mail: nothing is added. When it came as a calendar invitation, its organiser gets the answer "declined" from the person’s mailbox.',
+      auditClass: 'external',
+      approvalRisk: 'external',
       activity: (input: { proposal_id?: string }) =>
         `Dismissed the appointment ${input.proposal_id ?? ''} found in mail`.trim(),
       inputSchema: proposalInput,

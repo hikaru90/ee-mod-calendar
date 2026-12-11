@@ -1,5 +1,6 @@
 import type { AppointmentChat } from './mail-extract'
 import { describe, expect, it, vi } from 'vitest'
+import { memoryInviteStore } from './invite-store'
 import { memoryProposalStore } from './proposal-store'
 import {
   InvitationNotSent,
@@ -73,7 +74,7 @@ function setup(opts: { answers?: unknown[]; mail?: Record<string, ProposalMailRe
     if (next instanceof Error) throw next
     return next
   })
-  const deps = { calendar: f.deps, proposals, mail }
+  const deps = { calendar: f.deps, proposals, mail, invites: memoryInviteStore() }
   const scanDeps = { ...deps, chat, timeZoneFor: async () => 'Europe/Berlin' }
   return { ...f, proposals, deps, scanDeps, chat, sent, refuseWith: (e: Error | null) => (refuse = e) }
 }

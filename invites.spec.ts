@@ -3,7 +3,7 @@ import type { InvitationMailRef } from '$lib/ports/email'
 import { memoryInviteStore } from './invite-store'
 import { inviteItems, receiveInvitation, type ReceiveDeps } from './invites'
 import { memoryProposalStore } from './proposal-store'
-import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
+import { acceptProposal, dismissProposal, openProposals, InvitationNotSent, type InvitationMail, type ProposalDeps } from './proposals'
 import { listCalendar } from './service'
 import { fixture, user } from './test-fixtures'
 
@@ -35,10 +35,11 @@ function setup() {
     },
     log: (line) => void logs.push(line),
   }
-  const sent: unknown[] = []
+  const sent: InvitationMail[] = []
   const pd: ProposalDeps = {
     calendar: f.deps,
     proposals,
+    invites,
     mail: {
       personalMail: async (_u, m) => {
         const ref = readable(m)
@@ -77,14 +78,44 @@ describe('an invitation arrives by mail', () => {
     expect(await s.events()).toEqual([])
   })
 
-  it('accepting adds the event and sends no invitation back; the bell forgets it', async () => {
+  const ANA = { name: 'Ana Lind', address: 'ana@own.example' }
+
+  it('accepting adds the event and answers the organiser "accepted" (no invitation of our own); the bell forgets it', async () => {
     const s = setup()
     await s.arrive(1)
     const [p] = await openProposals(s.pd, user('ana'))
     await acceptProposal(s.pd, user('ana'), p.id)
     expect((await s.events()).map((e) => e.title)).toEqual(['Planning'])
-    expect(s.sent).toEqual([])
+    expect(s.sent).toHaveLength(1)
+    const [reply] = s.sent
+    expect(reply).toMatchObject({ method: 'REPLY', to: [{ name: 'Mara Voss', address: 'mara@sender.example' }], subject: 'Accepted: Planning' })
+    const ics = reply.ics(ANA)
+    expect(ics).toContain('METHOD:REPLY')
+    expect(ics).toContain('UID:u-1')
+    expect(ics).toContain('SEQUENCE:0')
+    expect(ics).toContain('ORGANIZER;CN=Mara Voss:mailto:mara@sender.example')
+    expect(ics).toContain('ATTENDEE;CN=Ana Lind;PARTSTAT=ACCEPTED:mailto:ana@own.example')
     expect(await inviteItems(s.d, 'ana')).toEqual([])
+  })
+
+  it('dismissing answers the organiser "declined" and adds nothing; when that can\'t be sent it stays open', async () => {
+    const s = setup()
+    await s.arrive(1)
+    const [p] = await openProposals(s.pd, user('ana'))
+    await dismissProposal(s.pd, user('ana'), p.id)
+    expect(await s.events()).toEqual([])
+    expect(s.sent).toHaveLength(1)
+    expect(s.sent[0]).toMatchObject({ method: 'REPLY', subject: 'Declined: Planning' })
+    expect(s.sent[0].ics(ANA)).toContain('ATTENDEE;CN=Ana Lind;PARTSTAT=DECLINED:mailto:ana@own.example')
+
+    const refused = setup()
+    await refused.arrive(1)
+    refused.pd.mail.sendInvitation = async () => {
+      throw new InvitationNotSent('the mailbox is disabled')
+    }
+    const [q] = await openProposals(refused.pd, user('ana'))
+    await expect(dismissProposal(refused.pd, user('ana'), q.id)).rejects.toThrow(/still open: the mailbox is disabled/)
+    expect((await openProposals(refused.pd, user('ana'))).map((x) => x.id)).toEqual([q.id])
   })
 
   it('the same invitation in several mailboxes, or a retried job, tells once; the own mailbox is where it opens', async () => {

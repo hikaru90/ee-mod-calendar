@@ -36,6 +36,8 @@ export type InviteStore = {
   /** Replaces the row if it is still at the sequence and kind `was` had; false when another mail changed it first. */
   replace(was: InviteRow, next: InviteRow): Promise<boolean>
   setProposal(id: string, proposalId: string): Promise<void>
+  /** The invitation a proposal was made from (to answer its organiser); null for one found in a mail's words. */
+  forProposal(proposalId: string): Promise<InviteRow | null>
   /** Claims the push of this change: true once, so no change is pushed twice. */
   claimPush(id: string, changedAt: Date, at: Date): Promise<boolean>
   /** Gives the claim back (the push failed; the job is retried). */
@@ -70,6 +72,10 @@ export function memoryInviteStore(): InviteStore & { rows: Map<string, InviteRow
     },
     async setProposal(id, proposalId) {
       rows.set(id, { ...at(id), proposalId })
+    },
+    async forProposal(proposalId) {
+      const r = [...rows.values()].find((x) => x.proposalId === proposalId)
+      return r ? { ...r } : null
     },
     async claimPush(id, changedAt, when) {
       const r = at(id)

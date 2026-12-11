@@ -1,11 +1,7 @@
 import { redirect } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from '$lib/module-kit/types'
 import { CalendarError } from '../../../errors'
-import {
-  addCall,
-  createEventWithCall,
-  removeCall,
-} from '../../../event-calls'
+import { addCall, removeCall } from '../../../event-calls'
 import { eventFormInput, todayIn } from '../../../form'
 import {
   calendarAction,
@@ -21,7 +17,6 @@ import {
 import { reminderMinutes, setReminderMinutes } from '../../../reminders'
 import {
   canSetWorkDays,
-  createEvent,
   defaultVisibility,
   deleteEvent,
   freeBusy,
@@ -33,10 +28,10 @@ import {
   setWeekView,
   setWorkDays,
   showWeekNumbers,
-  updateEvent,
   weekView,
   workDays,
 } from '../../../service'
+import { eventToolFields } from '../../../tools'
 import { parseDay } from '../../../time'
 import {
   daysOn,
@@ -160,6 +155,32 @@ function editProposalOf(proposals: Array<{ id: string }>, id: string | null): st
   return id
 }
 
+/**
+ * A calendar registry tool as the signed-in person (the app is a client of the registry, like
+ * `ee` and the agent). A refused input comes back as the dialog's own error.
+ */
+async function asPerson(actor: { userId: string }, tool: string, input: Record<string, unknown>): Promise<unknown> {
+  const [{ randomUUID }, { appKernel }, { getUserRole, kernelRolesFor }, { KernelError }] = await Promise.all([
+    import('node:crypto'),
+    import('$lib/server/boot'),
+    import('$lib/server/auth/user-role'),
+    import('$lib/kernel/errors'),
+  ])
+  const role = await getUserRole(actor.userId)
+  if (!role) throw new CalendarError('forbidden', 'Only a member of this company changes its calendar.')
+  const kernel = await appKernel()
+  try {
+    return await kernel.registry.execute(tool, input, {
+      principal: { id: actor.userId, kind: 'human', roles: kernelRolesFor(role) },
+      requestId: randomUUID(),
+    })
+  } catch (err) {
+    if (err instanceof KernelError && err.code === 'invalid_input')
+      throw new CalendarError('invalid', err.message, { cause: err })
+    throw err
+  }
+}
+
 const text = (form: FormData, key: string): string => {
   const v = form.get(key)
   return typeof v === 'string' ? v : ''
@@ -174,19 +195,10 @@ export const actions = {
     const actor = personActor(locals.user)
     const form = await request.formData()
     return calendarAction('parse', 'Filling in an event from a description', async () => {
-      const [{ randomUUID }, { appKernel }, { getUserRole, kernelRolesFor }] = await Promise.all([
-        import('node:crypto'),
-        import('$lib/server/boot'),
-        import('$lib/server/auth/user-role'),
-      ])
-      const role = await getUserRole(actor.userId)
-      if (!role) throw new CalendarError('forbidden', 'Only a member of this company describes events in its calendar.')
-      const kernel = await appKernel()
-      const out = (await kernel.registry.execute(
-        'calendar.event_parse',
-        { text: text(form, 'text'), time_zone: text(form, 'timeZone') },
-        { principal: { id: actor.userId, kind: 'human', roles: kernelRolesFor(role) }, requestId: randomUUID() },
-      )) as { event: import('../../../event-parse').ParsedEvent }
+      const out = (await asPerson(actor, 'calendar.event_parse', {
+        text: text(form, 'text'),
+        time_zone: text(form, 'timeZone'),
+      })) as { event: import('../../../event-parse').ParsedEvent }
       return { action: 'parse' as const, ok: true, parsed: out.event }
     })
   },
@@ -201,10 +213,19 @@ export const actions = {
         const out = await acceptProposal(await liveProposalDeps(), actor, proposalId, input)
         return { action: 'save' as const, ok: true, invited: out.invited }
       }
-      const d = await liveCalendarDeps()
-      if (id === null && withCall) await createEventWithCall(d, actor, input, callLink ? { externalUrl: callLink } : {})
-      else if (id === null) await createEvent(d, actor, input)
-      else await updateEvent(d, actor, id, input, occurrenceStart ? { occurrenceStart } : {})
+      // The same registry tools `ee` and the agent use (saving your own event never waits for approval).
+      const fields = eventToolFields(input)
+      if (id === null)
+        await asPerson(actor, 'calendar.create_event', {
+          ...fields,
+          ...(withCall ? { with_call: true, ...(callLink ? { call_link: callLink } : {}) } : {}),
+        })
+      else
+        await asPerson(actor, 'calendar.update_event', {
+          id,
+          ...fields,
+          ...(occurrenceStart ? { occurrence_start: occurrenceStart } : {}),
+        })
       return { action: 'save' as const, ok: true }
     })
   },

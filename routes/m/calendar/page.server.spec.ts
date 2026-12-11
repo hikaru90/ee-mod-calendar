@@ -13,11 +13,30 @@ vi.mock('../../../live', () => ({
 vi.mock('../../../mail-live', () => ({
   proposalDeps: async () => live.proposals,
 }))
+// Save runs calendar.create_event / update_event as the person: a registry over the same deps.
+vi.mock('$lib/server/boot', async () => {
+  const { createCalendarTools } = await import('../../../tools')
+  const tools = new Map(
+    createCalendarTools({ deps: async () => live.deps!, proposalDeps: async () => live.proposals! }).map((t) => [t.name, t]),
+  )
+  return {
+    appKernel: async () => ({
+      registry: {
+        execute: (name: string, input: unknown, ctx: never) => tools.get(name)!.handler(ctx, input),
+      },
+    }),
+  }
+})
+vi.mock('$lib/server/auth/user-role', () => ({
+  getUserRole: async () => 'member',
+  kernelRolesFor: () => ['member'],
+}))
 vi.mock('../../../sync/live', async () => {
   const { memorySyncStore } = await import('../../../sync/store')
   return { syncDeps: async () => ({ store: memorySyncStore(), oauth: { providers: async () => [] } }) }
 })
 
+import { memoryInviteStore } from '../../../invite-store'
 import {
   memoryProposalStore,
   type ProposalRow,
@@ -81,6 +100,7 @@ beforeEach(async () => {
   live.proposals = {
     calendar: f.deps,
     proposals,
+    invites: memoryInviteStore(),
     mail: {
       personalMail: async (userId, messageId) =>
         userId === 'ana' && messageId === MAIL ? mailRef : null,

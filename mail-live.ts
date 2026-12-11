@@ -34,7 +34,9 @@ export function proposalDeps(): Promise<ProposalDeps> {
     const { appSql, createScopedDrizzle } = await import('$lib/server/db')
     const { calendarDeps } = await import('./live')
     const { dbProposalStore } = await import('./proposal-db-store')
-    return { calendar: await calendarDeps(), proposals: dbProposalStore(createScopedDrizzle(appSql)), mail: liveMail }
+    const { dbInviteStore } = await import('./invite-db-store')
+    const db = createScopedDrizzle(appSql)
+    return { calendar: await calendarDeps(), proposals: dbProposalStore(db), mail: liveMail, invites: dbInviteStore(db) }
   })().catch((err) => {
     depsPromise = null
     throw err

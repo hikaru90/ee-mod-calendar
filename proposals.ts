@@ -1,11 +1,12 @@
 import type { InvitationPerson } from './ics'
+import type { InviteStore } from './invite-store'
 import type { AppointmentChat } from './mail-extract'
 import type { ProposalRow, ProposalStore } from './proposal-store'
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto, ProposalDto } from './types'
 import { randomUUID } from 'node:crypto'
 import { CalendarError } from './errors'
-import { invitationIcs } from './ics'
+import { invitationIcs, replyIcs } from './ics'
 import { extractAppointment } from './mail-extract'
 import { createEvent, deleteEvent, updateEvent, type Actor } from './service'
 import { localOf, localSpan } from './time'
@@ -47,13 +48,18 @@ export type ProposalMailRef = {
   }
 }
 
-/** The invitation mail: plain text plus the iCalendar REQUEST built for the sending mailbox (the organizer). */
+/**
+ * The invitation mail: plain text plus the iCalendar REQUEST built for the sending mailbox (the
+ * organizer), or with `method: 'REPLY'` the answer to an invitation the holder got (built for the
+ * sending mailbox as the attendee).
+ */
 export type InvitationMail = {
   mailboxId: string
   to: InvitationPerson[]
   subject: string
   text: string
-  ics: (organizer: InvitationPerson) => string
+  method?: 'REQUEST' | 'REPLY'
+  ics: (sender: InvitationPerson) => string
 }
 
 /** The mail service refused the invitation (a disabled mailbox, an unverified domain, a suppressed address …). */
@@ -72,7 +78,13 @@ export type ProposalMail = {
   sendInvitation(userId: string, mail: InvitationMail): Promise<void>
 }
 
-export type ProposalDeps = { calendar: CalendarDeps; proposals: ProposalStore; mail: ProposalMail }
+export type ProposalDeps = {
+  calendar: CalendarDeps
+  proposals: ProposalStore
+  mail: ProposalMail
+  /** The invitations received by mail, to answer the organiser of one (./invites.ts). */
+  invites: Pick<InviteStore, 'forProposal'>
+}
 
 export type ScanDeps = ProposalDeps & {
   chat: AppointmentChat
@@ -248,8 +260,47 @@ export function invitationText(e: EventDto, organizerName: string): string {
 export type AcceptResult = { event: EventDto; invited: number }
 
 /**
+ * The holder's answer to the organiser of an invitation they got by mail (owner, 2026-12-11:
+ * Accept answers "accepted", Dismiss "declined"), an iCalendar REPLY from the mailbox it came
+ * to. False when the proposal was read from a mail's words: there is no invitation to answer.
+ */
+async function answerOrganizer(
+  d: ProposalDeps,
+  userId: string,
+  row: ProposalRow,
+  ref: ProposalMailRef,
+  answer: 'ACCEPTED' | 'DECLINED',
+): Promise<boolean> {
+  const invite = await d.invites.forProposal(row.id)
+  if (!invite) return false
+  const verb = answer === 'ACCEPTED' ? 'Accepted' : 'Declined'
+  const stamp = now(d)
+  await d.mail.sendInvitation(userId, {
+    mailboxId: ref.mailbox.id,
+    to: [{ name: invite.organizer.name, address: invite.organizer.email }],
+    subject: `${verb}: ${invite.title}`,
+    text: `${verb}: ${invite.title}`,
+    method: 'REPLY',
+    ics: (attendee) =>
+      replyIcs({
+        uid: invite.uid,
+        recurrenceId: invite.recurrenceId,
+        sequence: invite.sequence,
+        stamp,
+        start: invite.startsAt,
+        end: invite.endsAt,
+        summary: invite.title,
+        organizer: { name: invite.organizer.name, address: invite.organizer.email },
+        attendee,
+        answer,
+      }),
+  })
+  return true
+}
+
+/**
  * Accept: the event on the holder's calendar and the invitation to its guests
- * outside the company. `edited` = the event dialog's fields (Edit → Save).
+ * outside the company; for an invitation they got, the answer "accepted" to its organiser. `edited` = the event dialog's fields (Edit → Save).
  * An updated invitation changes the event accepted before instead of adding one.
  * Claimed first, so two accepts never both run; any failure undoes the event
  * and reopens the proposal.
@@ -261,6 +312,7 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
     throw new CalendarError('invalid', 'This appointment was already accepted or dismissed.')
   }
   let added: string | null = null
+  let answering = false
   try {
     const input = edited ?? proposalEventInput(row)
     let event: EventDto
@@ -294,29 +346,45 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
           }),
       })
     }
+    answering = true
+    const answered = await answerOrganizer(d, userId, row, ref, 'ACCEPTED')
     await d.proposals.setEvent(row.id, event.id)
     await d.calendar.audit({
       type: 'calendar.proposal_accepted',
       principalId: userId,
-      payload: { id: row.id, eventId: event.id, invited: guests.length, edited: edited !== undefined },
+      payload: { id: row.id, eventId: event.id, invited: guests.length, edited: edited !== undefined, answered },
     })
     return { event, invited: guests.length }
   } catch (err) {
     if (added !== null) await deleteEvent(d.calendar, actor, added)
     await d.proposals.reopen(row.id)
     if (err instanceof InvitationNotSent) {
-      throw new CalendarError('upstream', `The invitation couldn’t be sent, so nothing was added: ${err.message}`, { cause: err })
+      const what = answering ? 'Your answer to the organiser' : 'The invitation'
+      throw new CalendarError('upstream', `${what} couldn’t be sent, so nothing was added: ${err.message}`, { cause: err })
     }
     throw err
   }
 }
 
-/** Dismiss: closes it; nothing is added or sent. */
+/**
+ * Dismiss: closes it, nothing is added; for an invitation they got, the answer "declined" goes
+ * to its organiser (owner, 2026-12-11). When that can't be sent it stays open.
+ */
 export async function dismissProposal(d: ProposalDeps, actor: Actor, rawId: unknown): Promise<void> {
   const userId = await holderOf(d, actor)
-  const { row } = await ownProposal(d, userId, rawId)
+  const { row, ref } = await ownProposal(d, userId, rawId)
   if (row.state !== 'open' || !(await d.proposals.decide(row.id, 'dismissed', now(d)))) {
     throw new CalendarError('invalid', 'This appointment was already accepted or dismissed.')
   }
-  await d.calendar.audit({ type: 'calendar.proposal_dismissed', principalId: userId, payload: { id: row.id } })
+  let answered: boolean
+  try {
+    answered = await answerOrganizer(d, userId, row, ref, 'DECLINED')
+  } catch (err) {
+    await d.proposals.reopen(row.id)
+    if (err instanceof InvitationNotSent) {
+      throw new CalendarError('upstream', `Your answer to the organiser couldn’t be sent, so the appointment is still open: ${err.message}`, { cause: err })
+    }
+    throw err
+  }
+  await d.calendar.audit({ type: 'calendar.proposal_dismissed', principalId: userId, payload: { id: row.id, answered } })
 }
