@@ -84,12 +84,15 @@
           >
         </form>
       {:else}
-        <p class="text-xs text-muted-foreground">
-          {m.calendar_sync_not_configured()}
-          {#if !page.data.shell?.hosted}
+        <!-- Hosted: Cloud's relay is the way and there is no Sign-in apps page; only say it is not reachable now. -->
+        {#if page.data.shell?.hosted}
+          <p class="text-xs text-muted-foreground" data-testid="calendar-sync-relay-unreachable">{m.oauth_relay_unreachable()}</p>
+        {:else}
+          <p class="text-xs text-muted-foreground">
+            {m.calendar_sync_not_configured()}
             <a class="underline underline-offset-2 hover:text-foreground" href={resolve('/settings/sign-in-apps')}>{m.settings_sign_in_apps_title()}</a>
-          {/if}
-        </p>
+          </p>
+        {/if}
       {/if}
     </div>
   {/each}
