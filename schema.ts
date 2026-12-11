@@ -1,6 +1,23 @@
 import { sql } from 'drizzle-orm'
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
-import { inboxMessages, mailboxes } from './inbox.schema'
+
+/**
+ * Calendar's tables, owned by the module (plan/phase-module-repos.md R4).
+ *
+ * Where they live: core migrations 0138, 0140, 0154, 0185, 0212, 0237, 0252, 0255 and 0262 created
+ * and changed them in the company schema before module schemas existed; the host adopts them into
+ * mod_calendar with their data when it provisions the module (src/lib/server/module-db-adopt.ts),
+ * leaving a compatibility view in the company schema for a rollback to an older core. The module
+ * reaches them on its own connection (`ctx.data.db()`, search_path mod_calendar, so the names here
+ * stay unqualified).
+ *
+ * Foreign keys into the core, undeclared here (a module never imports a core table):
+ * calendar_proposals.mailbox_id / message_id and calendar_mail_invites.mailbox_id / message_id still
+ * reference Email's mailboxes / inbox_messages (ON DELETE CASCADE, 0140/0252), so a deleted mailbox or
+ * mail takes its proposals and invitations along; they stay until Email offers an event to follow
+ * (drizzle/next-release/calendar_adoption_contract.sql). Nothing references "user": a removed
+ * member's attendee rows are anonymized by the module's `lifecycle.memberRemoved` (official.ts).
+ */
 
 /**
  * Calendar (migration 0138, plan/calendar.md K1). Company-level tables (no
@@ -137,12 +154,10 @@ export const calendarProposals = pgTable(
     /** The mailbox holder: the only one who sees, accepts, edits or dismisses it. */
     memberId: text('member_id').notNull(),
     mailboxId: uuid('mailbox_id')
-      .notNull()
-      .references(() => mailboxes.id, { onDelete: 'cascade' }),
+      .notNull(),
     /** The mail it was found in (one proposal per mail). */
     messageId: uuid('message_id')
-      .notNull()
-      .references(() => inboxMessages.id, { onDelete: 'cascade' }),
+      .notNull(),
     state: text('state', { enum: ['open', 'accepted', 'dismissed'] }).notNull().default('open'),
     title: text('title').notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
@@ -192,11 +207,9 @@ export const calendarMailInvites = pgTable(
     /** As the invitation says it (also a rule Calendar can't expand). */
     rrule: text('rrule'),
     mailboxId: uuid('mailbox_id')
-      .notNull()
-      .references(() => mailboxes.id, { onDelete: 'cascade' }),
+      .notNull(),
     messageId: uuid('message_id')
-      .notNull()
-      .references(() => inboxMessages.id, { onDelete: 'cascade' }),
+      .notNull(),
     proposalId: uuid('proposal_id').references(() => calendarProposals.id, { onDelete: 'set null' }),
     changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
     pushedAt: timestamp('pushed_at', { withTimezone: true }),
