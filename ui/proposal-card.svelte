@@ -3,11 +3,8 @@
   import type { ProposalDto } from '../types'
   import type { SubmitFunction } from '@sveltejs/kit'
   import CalendarPlus from '@lucide/svelte/icons/calendar-plus'
-  import { enhance } from '$app/forms'
-  import ErrorNotice from '$lib/components/error-notice.svelte'
-  import { Button } from '$lib/components/ui/button'
-  import { shownErrorOf, type ShownError } from '$lib/errors/agent-report'
-  import { m } from '$lib/paraglide/messages.js'
+  import { enhance, ErrorNotice, Button, shownErrorOf, type ShownError } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
   import { longDay } from './layout'
 
   /**

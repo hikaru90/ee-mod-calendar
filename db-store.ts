@@ -1,9 +1,9 @@
 import type { AttendeeRow, CalendarStore, EventRow } from './store'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
-import { calendarAttendees, calendarEvents, calendarPreferences, calendarCompanySettings, calendarRemindersSent } from '$lib/server/db/calendar.schema'
-import type { AppDatabase } from '$lib/server/db/context'
+import { calendarAttendees, calendarEvents, calendarPreferences, calendarCompanySettings, calendarRemindersSent } from './schema'
+import type { CalendarDb } from './db'
 
-/** CalendarStore over Postgres (company-level tables, migration 0138). */
+/** CalendarStore over Postgres (migration 0138; in mod_calendar, on the module's own connection). */
 
 type Selected = typeof calendarEvents.$inferSelect
 
@@ -23,7 +23,7 @@ const toRow = (r: Selected): EventRow => ({ ...r, exdates: toDates(r.id, r.exdat
 const guestOf = (memberIds: readonly string[]) =>
   sql`select ${calendarAttendees.eventId} from ${calendarAttendees} where ${inArray(calendarAttendees.memberId, [...memberIds])}`
 
-export function dbCalendarStore(db: AppDatabase): CalendarStore {
+export function dbCalendarStore(db: CalendarDb): CalendarStore {
   return {
     async insertEvent(row, attendees) {
       await db.transaction(async (tx) => {
@@ -205,4 +205,13 @@ export function dbCalendarStore(db: AppDatabase): CalendarStore {
       return rows.length
     },
   }
+}
+
+/**
+ * lifecycle.memberRemoved (official.ts): a removed member's attendee rows on events keep their place but
+ * read as `label` ("Former member") with no address (wish f3bd0f54, GDPR), as the core's scrub did
+ * (drizzle/0221_former_member_gdpr.sql). Idempotent.
+ */
+export async function forgetCalendarMember(db: CalendarDb, memberId: string, label: string): Promise<void> {
+  await db.update(calendarAttendees).set({ name: label, email: null }).where(eq(calendarAttendees.memberId, memberId))
 }

@@ -1,10 +1,8 @@
 <script lang="ts">
   import type { PublicBookingView } from '../booking'
-  import { enhance } from '$app/forms'
-  import ErrorNotice from '$lib/components/error-notice.svelte'
-  import { Button } from '$lib/components/ui/button'
-  import type { ShownError } from '$lib/errors/agent-report'
-  import { m } from '$lib/paraglide/messages.js'
+  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import type { ShownError } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
 
   /**
    * A member's public booking page (Contribute 70ec4809): pick a free slot, give name and email;

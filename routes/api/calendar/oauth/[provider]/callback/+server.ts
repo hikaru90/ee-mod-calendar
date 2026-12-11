@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit'
-import type { RequestHandler } from '$lib/module-kit/types'
-import { oauthCallbackLocation } from '$lib/server/oauth/callback'
+import type { RequestHandler } from 'eigen-sdk/official/ui/types'
+import { oauthKeptOf } from 'eigen-sdk/official'
+import { calendarContext } from '../../../../../../context'
 
 /**
  * The OAuth callback URL of calendar sync (plan/calendar.md K5/K6), kept because it is the redirect
@@ -14,5 +15,5 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     const desc = url.searchParams.get('error_description')
     error(400, `The calendar provider did not allow access (${providerError}${desc ? `: ${desc.slice(0, 200)}` : ''}). Start Connect again in Calendar.`)
   }
-  redirect(303, await oauthCallbackLocation({ provider: params.provider, url, signedInAs: locals.user?.id ?? null }))
+  redirect(303, await oauthKeptOf(calendarContext()).callbackLocation({ provider: params.provider, url, signedInAs: locals.user?.id ?? null }))
 }

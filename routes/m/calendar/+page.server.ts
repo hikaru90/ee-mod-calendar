@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit'
-import type { Actions, PageServerLoad } from '$lib/module-kit/types'
+import { pageHost } from 'eigen-sdk/official'
+import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import { CalendarError } from '../../../errors'
 import {
   addCall,
@@ -174,18 +175,14 @@ export const actions = {
     const actor = personActor(locals.user)
     const form = await request.formData()
     return calendarAction('parse', 'Filling in an event from a description', async () => {
-      const [{ randomUUID }, { appKernel }, { getUserRole, kernelRolesFor }] = await Promise.all([
-        import('node:crypto'),
-        import('$lib/server/boot'),
-        import('$lib/server/auth/user-role'),
-      ])
-      const role = await getUserRole(actor.userId)
-      if (!role) throw new CalendarError('forbidden', 'Only a member of this company describes events in its calendar.')
-      const kernel = await appKernel()
-      const out = (await kernel.registry.execute(
+      const { randomUUID } = await import('node:crypto')
+      const host = pageHost()
+      const member = await host.member(actor.userId)
+      if (!member) throw new CalendarError('forbidden', 'Only a member of this company describes events in its calendar.')
+      const out = (await host.run(
         'calendar.event_parse',
         { text: text(form, 'text'), time_zone: text(form, 'timeZone') },
-        { principal: { id: actor.userId, kind: 'human', roles: kernelRolesFor(role) }, requestId: randomUUID() },
+        { principal: { id: actor.userId, kind: 'human', roles: member.roles }, requestId: randomUUID() },
       )) as { event: import('../../../event-parse').ParsedEvent }
       return { action: 'parse' as const, ok: true, parsed: out.event }
     })

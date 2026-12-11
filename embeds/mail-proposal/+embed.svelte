@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ProposalDto } from '../../types'
-  import { resolve } from '$app/paths'
+  import { resolve } from 'eigen-sdk/official/ui'
   import ProposalCard from '../../ui/proposal-card.svelte'
 
   /**

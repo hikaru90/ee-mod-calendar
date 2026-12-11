@@ -6,12 +6,13 @@ import { stringify } from 'devalue'
 import { eventFormInput, newDraft, NO_REPEAT, proposalDraft } from '../form'
 import EventDialog from './event-dialog.svelte'
 
-// An action result as SvelteKit's deserialize reads it (the shared stub returns the raw text).
-vi.mock('$app/forms', async () => {
+// An action result as SvelteKit's deserialize reads it (the shared stub returns the raw text); the
+// rest of the UI kit is the real one.
+vi.mock('eigen-sdk/official/ui', async (importOriginal) => {
   const { parse } = await import('devalue')
   return {
+    ...(await importOriginal<typeof import('eigen-sdk/official/ui')>()),
     enhance: () => ({ destroy: () => undefined }),
-    applyAction: () => Promise.resolve(),
     deserialize: (text: string) => {
       const r = JSON.parse(text) as { type: string; status: number; data: string }
       return { ...r, data: parse(r.data) }

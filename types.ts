@@ -1,5 +1,5 @@
 import type { Weekday } from './recurrence'
-import { m } from '$lib/paraglide/messages.js'
+import { m } from './m'
 
 /**
  * Calendar values and the shapes the pages and tools read (pure; shared by

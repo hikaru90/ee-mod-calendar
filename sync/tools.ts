@@ -1,6 +1,6 @@
 import type { Actor } from '../service'
 import { z } from 'zod'
-import type { ToolDescriptor } from '$lib/kernel/types'
+import type { ToolDescriptor } from 'eigen-sdk/official'
 import { CalendarError } from '../errors'
 import { CALENDAR_MODULE_ID } from '../manifest'
 import { connectStart, disconnect, listConnections, providerStatus, syncNow, type ConnectionsDeps } from './connections'

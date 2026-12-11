@@ -1,13 +1,8 @@
 <script lang="ts">
   import type { actions, load } from './+page.server'
-  import { resolve } from '$app/paths'
-  import PageFrame from '$lib/components/page/page-frame.svelte'
-  import PageHeader from '$lib/components/page/page-header.svelte'
-  import { Button } from '$lib/components/ui/button'
-  import { shownErrorOf } from '$lib/errors/agent-report'
-  import type { PageProps } from '$lib/module-kit/types'
-  import { m } from '$lib/paraglide/messages.js'
-  import { docTitle } from '$lib/shell/title'
+  import { resolve, PageFrame, PageHeader, Button, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
+  import type { PageProps } from 'eigen-sdk/official/ui/types'
+  import { m } from '../../../../m'
   import BookingPages from '../../../../ui/booking-pages.svelte'
 
   /** /m/calendar/booking: the person's booking pages (Contribute 70ec4809). */

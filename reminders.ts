@@ -1,5 +1,5 @@
 import type { CalendarDeps } from './service'
-import { m } from '$lib/paraglide/messages.js'
+import { m } from './m'
 import { CalendarError } from './errors'
 import { guestsByEvent, occurrences, personOf, seriesKey, viewerOf, type Actor } from './service'
 import { localOf } from './time'

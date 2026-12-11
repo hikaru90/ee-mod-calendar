@@ -1,10 +1,10 @@
 import type { BookingDeps } from '../../../booking'
 import { fail } from '@sveltejs/kit'
-import type { Actions, PageServerLoad } from '$lib/module-kit/types'
-import { refusalReport } from '$lib/server/errors/report'
-import { createMemoryRateLimiter } from '$lib/server/mail/api-send'
+import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
+import { pageRefusal } from 'eigen-sdk/official'
 import { CalendarError, ERROR_STATUS } from '../../../errors'
 import { calendarErrorReport } from '../../../http'
+import { createMemoryRateLimiter } from '../../../rate-limit'
 
 /**
  * /book/<slug> — a member's public booking page (Contribute 70ec4809). Public, outside the shell:
@@ -37,7 +37,7 @@ export const actions = {
     if (!_deps.books.take(getClientAddress()).ok) {
       return fail(
         429,
-        refusalReport('Too many bookings from here. Try again in an hour.', {
+        pageRefusal('Too many bookings from here. Try again in an hour.', {
           attempted,
           nextSteps: ['The per-visitor rate limit (5 bookings an hour, modules/calendar/routes/book/[slug]/+page.server.ts) refused this; it resets by itself.'],
         }),

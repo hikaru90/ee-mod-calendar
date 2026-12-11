@@ -1,6 +1,7 @@
 import type { ProposalDeps, ProposalMailRef } from '../../../proposals'
 import type { CalendarDeps } from '../../../service'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindTestPageHost } from 'eigen-sdk/official/test-kernel'
 
 const live = vi.hoisted(() => ({
   deps: null as CalendarDeps | null,
@@ -30,6 +31,9 @@ import {
 } from '../../../service'
 import { fixture, timed, user } from '../../../test-fixtures'
 import { actions, load } from './+page.server'
+
+// The page's error shape comes from the SDK's page host (the core's in the app).
+bindTestPageHost()
 
 const MAIL = '10000000-0000-4000-8000-000000000001'
 const PROPOSAL = '30000000-0000-4000-8000-000000000001'

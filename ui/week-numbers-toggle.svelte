@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '$lib/paraglide/messages.js'
+  import { m } from '../m'
   /**
    * The calendar's "Week numbers" switch (Contribute 9ae58a4e). It sits in
    * the page's form: a click posts the opposite of what is shown

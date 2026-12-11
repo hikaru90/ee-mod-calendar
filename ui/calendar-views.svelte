@@ -2,9 +2,9 @@
   /* eslint-disable svelte/no-navigation-without-resolve -- day links are built by the page (dayHref), which resolves them */
   import type { OccurrenceDto } from '../types'
   import { onMount, untrack } from 'svelte'
-  import type { Swipe } from '$lib/gestures/swipe'
-  import { swipe } from '$lib/gestures/swipe-action'
-  import { m } from '$lib/paraglide/messages.js'
+  import type { Swipe } from 'eigen-sdk/official/ui'
+  import { swipe } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
   import { localOf, weekdayOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
   import { dayItems, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'

@@ -1,4 +1,4 @@
-import type { ModuleManifest } from '$lib/kernel/modules'
+import type { OfficialModuleManifestFull } from 'eigen-sdk/official'
 
 export const CALENDAR_MODULE_ID = 'calendar'
 
@@ -46,7 +46,7 @@ export const CALENDAR_TOOL_NAMES = [
  * /m/calendar, the agent's is these tools. An official module (plan/phase-module-releases.md §10): the core
  * loads it from its bundle (official.ts), so its gate and seeding are data here.
  */
-export const calendarManifest: ModuleManifest = {
+export const calendarManifest: OfficialModuleManifestFull = {
   id: CALENDAR_MODULE_ID,
   name: 'Calendar',
   version: '0.1.0',

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { bindTestPageHost } from 'eigen-sdk/official/test-kernel'
 import { memoryBookingStore } from '../../../../booking-store'
 import { fixture } from '../../../../test-fixtures'
 import { _deps, actions, load } from './+page.server'
+
+// The page's error shape comes from the SDK's page host (the core's in the app).
+bindTestPageHost()
 
 /** /m/calendar/booking: the person's pages; the forms make, change and switch them (calendar.*_booking_page). */
 

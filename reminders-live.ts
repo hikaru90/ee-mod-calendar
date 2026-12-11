@@ -1,4 +1,6 @@
 import type { ReminderPush } from './reminders'
+import { timeOf } from 'eigen-sdk/official'
+import { calendarContext } from './context'
 
 /**
  * Calendar reminders on the phone (plan/calendar.md K3): the live push for
@@ -9,22 +11,19 @@ import type { ReminderPush } from './reminders'
  */
 
 export async function readerOf(memberId: string): Promise<{ locale: 'en' | 'de'; timeZone: string }> {
-  const { withDbUser } = await import('$lib/server/db')
-  const { memberUiLocale } = await import('$lib/server/members/language-db')
-  const { getUserPreferredTimezone } = await import('$lib/server/memory/user-timezone')
+  const ctx = calendarContext()
   // Wish 1fa4af6f: the member's own language, else the company's default.
-  const locale = await memberUiLocale(memberId)
-  return withDbUser(memberId, async () => ({
+  const locale = await ctx.people.uiLocale(memberId)
+  return ctx.people.asPerson(memberId, async () => ({
     locale,
-    timeZone: await getUserPreferredTimezone(memberId),
+    timeZone: await timeOf(ctx).zoneOf(memberId),
   }))
 }
 
 export const liveReminderPush: ReminderPush = async (memberId, reminder) => {
   const { reminderNotification } = await import('./reminders')
-  const { pushToPerson } = await import('$lib/server/push/person')
   const payload = reminderNotification(reminder, await readerOf(memberId))
-  const out = await pushToPerson(memberId, payload)
+  const out = await calendarContext().push.toPerson(memberId, payload)
   if (out === null) return 'no_device'
   if (out.sent === 0)
     throw new Error(

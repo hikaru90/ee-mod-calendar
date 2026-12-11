@@ -1,19 +1,21 @@
 import type { InviteDeps, InvitePush } from './invites'
 import type { StoredMailRef } from './mail-scan'
 import type { ProposalDeps, ProposalMail } from './proposals'
-import { getPort } from '$lib/module-host/ports'
-import type { PersonalMail } from '$lib/ports/email'
+import { jobsOf, type PersonalMail } from 'eigen-sdk/official'
+import { calendarContext } from './context'
+import { calendarDb } from './db'
+import { CALENDAR_MODULE_ID, calendarManifest } from './manifest'
 
 /**
  * The wiring between Calendar and Email for appointments from mail (K7) and their invitation
- * (K4): the proposals table over the app pool, Email's `email.personal-mail` port for the
- * holder's own mail and for sending from their mailbox (plan/phase-module-releases.md §11,
- * looked up at call time), the job queue for the reading.
+ * (K4): the proposals table on the module's own connection, Email's `email.personal-mail` port for
+ * the holder's own mail and for sending from their mailbox (plan/phase-module-releases.md §11,
+ * looked up at call time), the core's per-person job queue for the reading (ctx.jobs).
  */
 
 let depsPromise: Promise<ProposalDeps> | null = null
 
-const personalMail = () => getPort<PersonalMail>('email.personal-mail')
+const personalMail = () => calendarContext().ports.get<PersonalMail>('email.personal-mail')
 
 const liveMail: ProposalMail = {
   async personalMail(userId, messageId) {
@@ -31,10 +33,9 @@ const liveMail: ProposalMail = {
 
 export function proposalDeps(): Promise<ProposalDeps> {
   depsPromise ??= (async (): Promise<ProposalDeps> => {
-    const { appSql, createScopedDrizzle } = await import('$lib/server/db')
     const { calendarDeps } = await import('./live')
     const { dbProposalStore } = await import('./proposal-db-store')
-    return { calendar: await calendarDeps(), proposals: dbProposalStore(createScopedDrizzle(appSql)), mail: liveMail }
+    return { calendar: await calendarDeps(), proposals: dbProposalStore(calendarDb(calendarContext())), mail: liveMail }
   })().catch((err) => {
     depsPromise = null
     throw err
@@ -45,13 +46,12 @@ export function proposalDeps(): Promise<ProposalDeps> {
 /** Invitations by mail (./invites.ts): the proposals' deps, the invitations table, Email's port, and each person's language and zone. */
 export async function inviteDeps(): Promise<InviteDeps> {
   const { calendar, proposals } = await proposalDeps()
-  const { appSql, createScopedDrizzle } = await import('$lib/server/db')
   const { dbInviteStore } = await import('./invite-db-store')
   const { readerOf } = await import('./reminders-live')
   return {
     calendar,
     proposals,
-    invites: dbInviteStore(createScopedDrizzle(appSql)),
+    invites: dbInviteStore(calendarDb(calendarContext())),
     readerOf,
     mail: {
       invitationMail: async (userId, messageId) => (await personalMail()).invitationMail(userId, messageId),
@@ -62,21 +62,29 @@ export async function inviteDeps(): Promise<InviteDeps> {
 
 /** To the person's devices with notifications on; none is fine (the bell has it), a failed delivery throws. */
 const pushInvite: InvitePush = async (memberId, payload) => {
-  const { pushToPerson } = await import('$lib/server/push/person')
-  await pushToPerson(memberId, payload)
+  await calendarContext().push.toPerson(memberId, payload)
+}
+
+/**
+ * Whether background work of Calendar may run now (switched on); a skipped run writes one log line
+ * naming the plugin and the work, as the core's background check does for every plugin.
+ */
+export async function calendarOn(work: string): Promise<boolean> {
+  if (await calendarContext().activations.get(CALENDAR_MODULE_ID)) return true
+  console.info(`[plugins] ${calendarManifest.name} is switched off: skipped ${work}`)
+  return false
 }
 
 /** The inbox ingest's hook (the `calendar.mail-scan` port): queue the appointment reading of a mail stored in a personal Inbox. */
 export async function queueAppointmentScan(mail: StoredMailRef): Promise<boolean> {
   const { queueScan, CALENDAR_MAIL_PROPOSAL_JOB } = await import('./mail-scan')
-  const { pluginOn } = await import('$lib/server/plugins/background')
-  const { enqueueUserJob } = await import('$lib/server/job-queue/enqueue')
+  const jobs = jobsOf(calendarContext())
   return queueScan(
     {
-      pluginOn: (id, work) => pluginOn(id, work),
+      pluginOn: (_id, work) => calendarOn(work),
       readers: async (mailboxId) => (await personalMail()).readers(mailboxId),
       enqueue: async (job) => {
-        await enqueueUserJob({ userId: job.userId, jobType: CALENDAR_MAIL_PROPOSAL_JOB, runAfter: new Date(), dedupeKey: job.dedupeKey, payload: job.payload })
+        await jobs.enqueue({ userId: job.userId, jobType: CALENDAR_MAIL_PROPOSAL_JOB, runAfter: new Date(), dedupeKey: job.dedupeKey, payload: job.payload })
       },
     },
     mail,
@@ -90,11 +98,10 @@ export async function processCalendarMailProposalJob(job: { userId: string; payl
   const { receiveInvitation } = await import('./invites')
   const { liveAppointmentChat } = await import('./mail-extract')
   const { timeZoneFor } = await import('./live')
-  const { pluginOn } = await import('$lib/server/plugins/background')
   const deps = await proposalDeps()
   const outcome = await runScanJob(
     {
-      pluginOn: (id, work) => pluginOn(id, work),
+      pluginOn: (_id, work) => calendarOn(work),
       invitation: async (j) => receiveInvitation({ ...(await inviteDeps()), push: pushInvite, log: (line, fields) => console.error(line, fields) }, j),
       scan: (j) => scanMail({ ...deps, chat: liveAppointmentChat, timeZoneFor }, j),
       log: (line, fields) => console.info(line, fields),

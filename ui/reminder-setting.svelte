@@ -1,10 +1,8 @@
 <script lang="ts">
   import type { ReminderMinutes } from '../types'
-  import { enhance } from '$app/forms'
-  import ErrorNotice from '$lib/components/error-notice.svelte'
-  import { Button } from '$lib/components/ui/button'
-  import type { ShownError } from '$lib/errors/agent-report'
-  import { m } from '$lib/paraglide/messages.js'
+  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import type { ShownError } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
   import { REMINDER_CHOICES } from '../types'
 
   /**

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { InMemoryActivationStore } from '$lib/kernel/modules'
-import { bindPortActivations, clearPorts, providePort } from '$lib/module-host/ports'
-import type { CallsScheduler } from '$lib/ports/calls'
+import { describe, expect, it } from 'vitest'
+import { officialTestContext } from 'eigen-sdk/official/test-kernel'
+import type { CallsScheduler } from './calls-port'
 import { liveCalendarCalls } from './calls-live'
+import { bindCalendarContext } from './context'
 import { CalendarError } from './errors'
 
 /** Calendar ↔ Calls through the calls.scheduler port (plan/phase-module-releases.md §11). */
@@ -16,18 +16,14 @@ const booking = {
   externalUrl: null,
 }
 
-async function withCalls(scheduler: CallsScheduler, on = true) {
-  const activations = new InMemoryActivationStore()
-  await activations.set('calls', on)
-  bindPortActivations(activations)
-  providePort('calls.scheduler', scheduler, 'calls')
+/** The module's context with Calls' port provided (or none: Calls not there or switched off). */
+function withCalls(scheduler: Partial<CallsScheduler> | null) {
+  bindCalendarContext(officialTestContext({ moduleId: 'calendar', ports: scheduler ? { 'calls.scheduler': scheduler } : {} }))
 }
-
-afterEach(() => clearPorts())
 
 describe('liveCalendarCalls (calls.scheduler port)', () => {
   it('books through Calls and checks who is in a call', async () => {
-    await withCalls({
+    withCalls({
       book: async () => ({ ok: true, callId: 'c-1', invited: 2 }),
       canJoin: async (userId) => userId === 'ana',
       inviteGuests: async (_u, _c, input) => ({ ok: true, invited: input.guests.length }),
@@ -40,7 +36,7 @@ describe('liveCalendarCalls (calls.scheduler port)', () => {
   })
 
   it('a Calls refusal is a CalendarError carrying Calls’ reason', async () => {
-    await withCalls({
+    withCalls({
       book: async () => ({ ok: false, code: 'conflict', message: 'That room is taken.' }),
       canJoin: async () => false,
       inviteGuests: async () => ({ ok: false, code: 'forbidden', message: 'Not your meeting.' }),
@@ -52,11 +48,10 @@ describe('liveCalendarCalls (calls.scheduler port)', () => {
     expect(err).toMatchObject({ code: 'invalid', message: 'Calls: That room is taken.' })
   })
 
-  it('refuses loudly when Calls is not there or switched off', async () => {
+  it('refuses loudly when Calls is not there or switched off (the host gives no port: port_unavailable)', async () => {
     const calls = liveCalendarCalls()
-    bindPortActivations(new InMemoryActivationStore())
+    withCalls(null)
     await expect(calls.book('ana', booking)).rejects.toMatchObject({ code: 'port_unavailable' })
-    await withCalls({ book: async () => ({ ok: true, callId: 'c', invited: 0 }), canJoin: async () => true }, false)
     await expect(calls.canJoin('ana', 'c')).rejects.toMatchObject({ code: 'port_unavailable' })
   })
 })

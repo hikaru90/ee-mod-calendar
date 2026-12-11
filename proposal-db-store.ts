@@ -1,10 +1,10 @@
 import type { ProposalRow, ProposalStore } from './proposal-store'
 import { and, asc, eq } from 'drizzle-orm'
-import { calendarProposals } from '$lib/server/db/calendar.schema'
-import type { AppDatabase } from '$lib/server/db/context'
+import { calendarProposals } from './schema'
+import type { CalendarDb } from './db'
 
-/** ProposalStore over Postgres (company-level table, migration 0140). */
-export function dbProposalStore(db: AppDatabase): ProposalStore {
+/** ProposalStore over Postgres (migration 0140; in mod_calendar, on the module's own connection). */
+export function dbProposalStore(db: CalendarDb): ProposalStore {
   return {
     async insert(row: ProposalRow) {
       const out = await db

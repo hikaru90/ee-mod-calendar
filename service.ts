@@ -1,8 +1,7 @@
 import type { CalendarCallsPort } from './event-calls'
 import type { AttendeeRow, CalendarStore, EventPatch, EventRow } from './store'
 import { randomUUID } from 'node:crypto'
-import type { CoreEventType } from '$lib/kernel/event-catalog'
-import type { MemberRole } from '$lib/server/auth/user-role'
+import type { MemberRole } from 'eigen-sdk/official'
 import { CalendarError } from './errors'
 import { expandSeries, formatRrule, isInstanceStart, parseRrule, RecurrenceError, seriesEnd, WEEKDAYS, type Recurrence, type SeriesTiming, type Weekday } from './recurrence'
 import { dayStart, isTimeZone, localSpan, parseDay, parseWall, wallToInstant } from './time'
@@ -47,7 +46,10 @@ import {
 
 export type Actor = { kind: 'user'; userId: string } | { kind: 'agent'; id: string }
 
-export type CalendarAudit = (event: { type: CoreEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
+/** A kernel event calendar emits (each is in the core's event catalog, which refuses any other). */
+export type CalendarEventType = `calendar.${string}`
+
+export type CalendarAudit = (event: { type: CalendarEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
 
 export type CalendarMember = { id: string; name: string; email: string }
 

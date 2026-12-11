@@ -1,7 +1,7 @@
 import type { ReceiveOutcome } from './invites'
 import type { ScanOutcome } from './proposals'
-import type { StoredMailRef } from '$lib/ports/calendar'
-import { isLlmNotConfiguredError } from '$lib/server/llm/errors'
+import type { StoredMailRef } from './published/ports'
+import { isLlmNotConfigured } from 'eigen-sdk/official'
 
 /**
  * When a mail is read for an appointment (K7), off the request path: the
@@ -69,7 +69,7 @@ export async function runScanJob(d: JobDeps, job: { userId: string; payload: Rec
   try {
     return await d.scan({ userId: job.userId, messageId })
   } catch (err) {
-    if (isLlmNotConfiguredError(err)) {
+    if (isLlmNotConfigured(err)) {
       d.log('[calendar] no company AI provider: a received mail was not read for appointments', { messageId })
       return 'no_provider'
     }

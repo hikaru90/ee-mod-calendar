@@ -1,10 +1,8 @@
 <script lang="ts">
   import type { BookingDto, BookingPageDto } from '../booking'
-  import { enhance } from '$app/forms'
-  import ErrorNotice from '$lib/components/error-notice.svelte'
-  import { Button } from '$lib/components/ui/button'
-  import type { ShownError } from '$lib/errors/agent-report'
-  import { m } from '$lib/paraglide/messages.js'
+  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import type { ShownError } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
   import { weekdayRows } from '../booking-form'
   import { WEEKDAY_NAMES, WEEKDAY_SHORT } from './layout'
 

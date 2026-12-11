@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AnyDecisionKind } from '$lib/server/decisions/kind'
 import { CALENDAR_DECISION_KINDS } from './decision-kinds'
-import { dayLabel, EVENT_PARSE_LIMITS, parseEventText, textSpans, type EventDecide, type EventParseDeps, type EventPick } from './event-parse'
+import { dayLabel, EVENT_PARSE_LIMITS, parseEventText, textSpans, type AnyDecisionKind, type EventDecide, type EventParseDeps, type EventPick } from './event-parse'
 
 /** Friday 4 December 2026, 15:20 in Berlin. */
 const NOW = new Date('2026-12-04T14:20:00Z')

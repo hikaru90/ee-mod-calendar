@@ -1,10 +1,10 @@
 import type { InviteStore } from './invite-store'
 import { and, desc, eq, gte, isNull } from 'drizzle-orm'
-import { calendarMailInvites as t } from '$lib/server/db/calendar.schema'
-import type { AppDatabase } from '$lib/server/db/context'
+import { calendarMailInvites as t } from './schema'
+import type { CalendarDb } from './db'
 
-/** InviteStore over Postgres (company-level table, migration 0252). */
-export function dbInviteStore(db: AppDatabase): InviteStore {
+/** InviteStore over Postgres (migration 0252; in mod_calendar, on the module's own connection). */
+export function dbInviteStore(db: CalendarDb): InviteStore {
   return {
     async get(memberId, uid, recurrenceId) {
       const [r] = await db

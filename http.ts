@@ -1,6 +1,6 @@
 import type { Actor, CalendarDeps } from './service'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { errorReport } from '$lib/server/errors/report'
+import { pageHost } from 'eigen-sdk/official'
 import { CalendarError, ERROR_STATUS } from './errors'
 
 /**
@@ -22,7 +22,7 @@ export function personActor(user: { id: string } | null | undefined): Actor & { 
 
 /** The one error shape for a CalendarError: its sentence for the person, the agent half with its code. */
 export function calendarErrorReport(err: CalendarError, attempted: string) {
-  return errorReport(err, {
+  return pageHost().errorReport(err, {
     attempted,
     plain: () => err.message,
     nextSteps: [

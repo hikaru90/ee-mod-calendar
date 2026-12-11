@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { AppDatabase } from '$lib/server/db/context'
+import type { CalendarDb } from './db'
+import * as schema from './schema'
 import { dbCalendarStore } from './db-store'
 import { createEvent, deleteEvent, freeBusy, listCalendar, updateEvent, type CalendarDeps } from './service'
 
@@ -17,7 +18,7 @@ const url = process.env.DATABASE_URL?.trim()
 
 describe.skipIf(!url)('calendar store (Postgres)', () => {
   let sql: postgres.Sql
-  let db: AppDatabase
+  let db: CalendarDb
   const run = `pg-spec-${randomUUID()}`
   const ana = `${run}-ana`
   const ben = `${run}-ben`
@@ -26,7 +27,7 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
 
   beforeAll(() => {
     sql = postgres(url!, { prepare: false, max: 2, onnotice: () => {} })
-    db = drizzle(sql) as unknown as AppDatabase
+    db = drizzle(sql, { schema })
   })
 
   afterAll(async () => {

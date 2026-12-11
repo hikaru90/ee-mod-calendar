@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { InvitationMailRef } from '$lib/ports/email'
+import type { InvitationMailRef } from 'eigen-sdk/official'
 import { memoryInviteStore } from './invite-store'
 import { inviteItems, receiveInvitation, type ReceiveDeps } from './invites'
 import { memoryProposalStore } from './proposal-store'

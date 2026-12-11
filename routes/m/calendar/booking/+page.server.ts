@@ -1,5 +1,5 @@
 import type { BookingDeps } from '../../../../booking'
-import type { Actions, PageServerLoad } from '$lib/module-kit/types'
+import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage } from '../../../../booking'
 import { bookingFormInput } from '../../../../booking-form'
 import { calendarAction, calendarLoad, personActor } from '../../../../http'

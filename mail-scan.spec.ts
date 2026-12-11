@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LlmNotConfiguredError } from '$lib/server/llm/errors'
+import { TestLlmNotConfiguredError } from 'eigen-sdk/official/test-kernel'
 import { queueScan, runScanJob, scanHolder, SCAN_WORK, type StoredMailRef } from './mail-scan'
 
 const personal = (folder = 'inbox'): StoredMailRef => ({ messageId: 'm-1', mailbox: { id: 'b-1', kind: 'personal', ownerUserId: 'ana' }, folder, calendarPart: false })
@@ -74,7 +74,7 @@ describe('running a queued reading', () => {
   it('no company AI provider: done with one log line (ids only), not retried', async () => {
     const lines: unknown[] = []
     const scan = vi.fn(async () => {
-      throw new LlmNotConfiguredError('no provider')
+      throw new TestLlmNotConfiguredError('no provider')
     })
     expect(await runScanJob({ invitation, pluginOn: async () => true, scan, log: (...a) => void lines.push(a) }, job)).toBe('no_provider')
     expect(lines).toEqual([['[calendar] no company AI provider: a received mail was not read for appointments', { messageId: 'm-1' }]])

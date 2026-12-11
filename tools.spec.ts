@@ -1,8 +1,8 @@
 import type { ProposalDeps, ProposalMailRef } from './proposals'
 import type { FreeBusyDto, OccurrenceDto } from './types'
 import { describe, expect, it } from 'vitest'
-import { delegatedPrincipal } from '$lib/kernel/principals'
-import type { ToolContext } from '$lib/kernel/types'
+import { testBrainPrincipal } from 'eigen-sdk/official/test-kernel'
+import type { ToolContext } from 'eigen-sdk/official'
 import { CALENDAR_TOOL_NAMES, CALENDAR_WRITE_TOOLS } from './manifest'
 import { memoryProposalStore } from './proposal-store'
 import { createEvent, defaultVisibility, listCalendar } from './service'
@@ -17,7 +17,7 @@ const agentCtx: ToolContext = {
 }
 /** The company brain acting as this member (CB3: the principal IS the person). */
 const brainFor = (id: string): ToolContext => ({
-  principal: delegatedPrincipal({ id, roles: ['member'] }, 'orchestrator'),
+  principal: testBrainPrincipal({ id, roles: ['member'] }, 'orchestrator'),
   requestId: 'r3',
 })
 const humanCtx = (id: string): ToolContext => ({

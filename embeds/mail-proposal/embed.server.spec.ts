@@ -1,5 +1,9 @@
 import type { ProposalDeps } from '../../proposals'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindTestPageHost } from 'eigen-sdk/official/test-kernel'
+
+// The page's error shape comes from the SDK's page host (the core's in the app).
+bindTestPageHost()
 
 /**
  * The calendar.mail-proposal embed (plan/calendar.md K7) over the calendar's in-memory stores:

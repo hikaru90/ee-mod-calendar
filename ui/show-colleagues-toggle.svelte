@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { m } from '$lib/paraglide/messages.js'
+  import { m } from '../m'
   /**
    * The calendar's "Colleagues’ events" switch (cerberus d08fe8dc): their company and busy events read-only in the person’s calendar. It sits in
    * the page's form: a click posts the opposite of what is shown

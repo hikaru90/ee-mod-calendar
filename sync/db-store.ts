@@ -1,16 +1,16 @@
 import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
 import { and, asc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
-import { calendarConnections, calendarEvents, calendarOauthStates, calendarSyncOutbox } from '$lib/server/db/calendar.schema'
-import type { AppDatabase } from '$lib/server/db/context'
+import { calendarConnections, calendarEvents, calendarOauthStates, calendarSyncOutbox } from '../schema'
+import type { CalendarDb } from '../db'
 
-/** SyncStore over Postgres (migration 0235; company-level tables, no RLS: the services decide). */
+/** SyncStore over Postgres (migration 0235; in mod_calendar on the module's own connection, no RLS: the services decide). */
 
 const toEvent = (r: typeof calendarEvents.$inferSelect): SyncedEventRow => ({
   ...r,
   exdates: (r.exdates as unknown[]).map((v) => (v instanceof Date ? v : new Date(String(v)))),
 })
 
-export function dbSyncStore(db: AppDatabase): SyncStore {
+export function dbSyncStore(db: CalendarDb): SyncStore {
   return {
     async connectionsOf(memberId) {
       return (await db

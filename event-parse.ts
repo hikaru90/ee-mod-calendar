@@ -1,4 +1,5 @@
-import type { AnyDecisionKind } from '$lib/server/decisions/kind'
+import { decisionsOf, type DecisionKindSpecFull } from 'eigen-sdk/official'
+import { calendarContext } from './context'
 import {
   calendarEventCall,
   calendarEventDay,
@@ -47,6 +48,10 @@ export const EVENT_PARSE_LIMITS = {
 } as const
 
 /** Jev's answer to one question: its choice and its distribution over the closed set. */
+/** One of calendar's decision kinds (decision-kinds.ts), whatever its input and choices. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyDecisionKind = DecisionKindSpecFull<any, string>
+
 export type EventPick = { choice: string; distribution: Record<string, number> }
 
 /** Asks Jev (live: decide / decideMany, enforced, billed to `requestedBy`). */
@@ -244,19 +249,13 @@ export async function parseEventText(
   }
 }
 
-/** Live: Jev through decide / decideMany (enforced, no current judge); an unanswered question fails loud. */
+/** Live: Jev through the SDK's decisions (pick / pickMany: enforced, no current judge); an unanswered question fails loud. */
 export const liveEventDecide: EventDecide = {
   async one(kind, input, requestedBy) {
-    const { decide } = await import('$lib/server/decisions/decide')
-    return picked(kind.id, await decide(kind, input, { requestedBy, subjectUserId: requestedBy, judge: { none: true } }))
+    return picked(kind.id, await decisionsOf(calendarContext()).pick(kind, input, { requestedBy, subjectUserId: requestedBy }))
   },
   async many(kind, inputs, requestedBy) {
-    const { decideMany } = await import('$lib/server/decisions/decide')
-    const results = await decideMany(
-      kind,
-      inputs.map((input) => ({ input, subjectUserId: requestedBy })),
-      { requestedBy, judge: { none: true } },
-    )
+    const results = await decisionsOf(calendarContext()).pickMany(kind, inputs, { requestedBy, subjectUserId: requestedBy })
     return results.map((r) => picked(kind.id, r))
   },
 }

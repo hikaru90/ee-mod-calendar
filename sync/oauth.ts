@@ -1,5 +1,4 @@
-import type { OAuthDeclaration, OAuthGrant } from '$lib/server/oauth'
-import { OAuthError } from '$lib/server/oauth'
+import { oauthErrorCode, type OAuthDeclarationKept, type OAuthGrant } from 'eigen-sdk/official'
 import { CalendarError } from '../errors'
 
 /**
@@ -33,7 +32,7 @@ export const LEGACY_GRANTED_SCOPES: Record<SyncProvider, string[]> = {
   microsoft: ['offline_access', 'User.Read', 'Calendars.ReadWrite'],
 }
 
-export function calendarOAuthDeclaration(onConnected: (grant: OAuthGrant) => Promise<void>): OAuthDeclaration {
+export function calendarOAuthDeclaration(onConnected: (grant: OAuthGrant) => Promise<void>): OAuthDeclarationKept {
   return {
     providers: {
       google: { scopes: CALENDAR_SCOPES.google, callbackPath: CALLBACK_PATH.google },
@@ -55,7 +54,8 @@ export async function asCalendar<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (err) {
-    if (err instanceof OAuthError) throw new CalendarError(err.code, err.message, { cause: err })
+    const code = oauthErrorCode(err)
+    if (code !== null) throw new CalendarError(code, (err as Error).message, { cause: err })
     throw err
   }
 }

@@ -1,6 +1,6 @@
 import type { TokenSeal } from './seal'
-import type { CoreEventType } from '$lib/kernel/event-catalog'
-import type { OAuthGrant } from '$lib/server/oauth'
+import type { CalendarEventType } from '../service'
+import type { OAuthGrant } from 'eigen-sdk/official'
 import { CalendarError } from '../errors'
 import { syncConnection, type ConnectionPass, type SyncDeps } from './engine'
 import { LEGACY_GRANTED_SCOPES, PROVIDER_LABEL, asCalendar, parseProvider, type SyncProvider } from './oauth'
@@ -14,7 +14,7 @@ import { LEGACY_GRANTED_SCOPES, PROVIDER_LABEL, asCalendar, parseProvider, type 
  */
 
 export type ConnectionsDeps = SyncDeps & {
-  audit: (event: { type: CoreEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
+  audit: (event: { type: CalendarEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
 }
 
 export type ConnectionDto = {

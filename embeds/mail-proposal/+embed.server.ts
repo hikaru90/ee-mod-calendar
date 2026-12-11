@@ -1,4 +1,4 @@
-import type { Actions, PageServerLoad } from '$lib/module-kit/types'
+import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import { calendarAction, calendarLoad, personActor } from '../../http'
 import { acceptProposal, dismissProposal, proposalForMail } from '../../proposals'
 

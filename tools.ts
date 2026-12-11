@@ -1,7 +1,7 @@
 import type { ConnectionsDeps } from './sync/connections'
 import { z } from 'zod'
-import { actsAsMember } from '$lib/kernel/principals'
-import type { ToolContext, ToolDescriptor } from '$lib/kernel/types'
+import { actsAsMember, authOf, toolErrorCode, type ToolContext, type ToolDescriptor } from 'eigen-sdk/official'
+import { calendarContext } from './context'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
 import { CalendarError } from './errors'
 import { addCall, createEventWithCall, inviteToCall, removeCall } from './event-calls'
@@ -71,11 +71,13 @@ export type CalendarToolDeps = {
  * read, as the caller, so Contacts' visibility rule decides. Off: no `contacts.list`, no contacts.
  */
 async function liveContacts(ctx: ToolContext): Promise<Array<{ name: string; email: string }>> {
-  const { appKernel } = await import('$lib/server/boot')
-  const registry = (await appKernel()).registry
-  if (!registry.get('contacts.list')) return []
-  const out = (await registry.execute('contacts.list', {}, ctx)) as {
-    contacts: { name: string; channels: { type: string; value: string }[] }[]
+  let out: { contacts: { name: string; channels: { type: string; value: string }[] }[] }
+  try {
+    out = (await calendarContext().registry.execute('contacts.list', {}, ctx)) as typeof out
+  } catch (err) {
+    // Contacts not loaded: its tool is not in the registry (the kernel's unknown_tool), so no contacts.
+    if (toolErrorCode(err) === 'unknown_tool') return []
+    throw err
   }
   return out.contacts.flatMap((c) => c.channels.filter((ch) => ch.type === 'email').map((ch) => ({ name: c.name, email: ch.value })))
 }
@@ -335,8 +337,7 @@ async function liveSyncDeps(): Promise<ConnectionsDeps> {
 }
 
 async function liveAgentPerson(ctx: ToolContext): Promise<string | null> {
-  const { getUserRole } = await import('$lib/server/auth/user-role')
-  return (await getUserRole(ctx.principal.id)) ? ctx.principal.id : null
+  return (await authOf(calendarContext()).roleOf(ctx.principal.id)) ? ctx.principal.id : null
 }
 
 export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor[] {

@@ -1,4 +1,4 @@
-import type { CalendarCallEvent } from '$lib/ports/calendar'
+import type { CalendarCallEvent } from './published/ports'
 import { CalendarError } from './errors'
 import { placeCallEvent } from './event-calls'
 import { calendarDeps } from './live'

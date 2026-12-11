@@ -1,6 +1,6 @@
 <script lang="ts">
   import { WEEK_VIEWS, type WeekView } from '../types'
-  import { m } from '$lib/paraglide/messages.js'
+  import { m } from '../m'
   /**
    * The week view's "Work week | Full week" choice (wishes 50af80bb,
    * 7f900620): two segments next to the Day/Week/Month switch, so the weekend

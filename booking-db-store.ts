@@ -1,10 +1,10 @@
 import type { BookingStore } from './booking-store'
 import { asc, eq, inArray } from 'drizzle-orm'
-import { calendarBookingPages, calendarBookings } from '$lib/server/db/calendar.schema'
-import type { AppDatabase } from '$lib/server/db/context'
+import { calendarBookingPages, calendarBookings } from './schema'
+import type { CalendarDb } from './db'
 
-/** BookingStore over Postgres (company-level tables, migration 0212). */
-export function dbBookingStore(db: AppDatabase): BookingStore {
+/** BookingStore over Postgres (migration 0212; in mod_calendar, on the module's own connection). */
+export function dbBookingStore(db: CalendarDb): BookingStore {
   return {
     async insertPage(row) {
       await db.insert(calendarBookingPages).values(row)
@@ -48,4 +48,12 @@ export function dbBookingStore(db: AppDatabase): BookingStore {
         .orderBy(asc(calendarBookings.startsAt))
     },
   }
+}
+
+/** The booking pages that are switched on (port `calendar.booking-pages`: the core's security check lists them). */
+export async function activeBookingPages(db: CalendarDb): Promise<Array<{ id: string; title: string; slug: string }>> {
+  return db
+    .select({ id: calendarBookingPages.id, title: calendarBookingPages.title, slug: calendarBookingPages.slug })
+    .from(calendarBookingPages)
+    .where(eq(calendarBookingPages.active, true))
 }

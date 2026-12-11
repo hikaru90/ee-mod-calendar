@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit'
-import type { RequestHandler } from '$lib/module-kit/types'
+import type { RequestHandler } from 'eigen-sdk/official/ui/types'
 import { listExternalBusyBlocks } from '../../../../external-calendar'
 
 export const GET: RequestHandler = async (event) => {

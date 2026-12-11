@@ -1,5 +1,5 @@
 import type { CalendarDeps } from './service'
-import type { MemberRole } from '$lib/server/auth/user-role'
+import type { MemberRole } from 'eigen-sdk/official'
 import { memoryCalendarStore } from './memory-store'
 
 /**

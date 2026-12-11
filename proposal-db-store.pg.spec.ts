@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { AppDatabase } from '$lib/server/db/context'
+import type { CalendarDb } from './db'
+import * as schema from './schema'
 import { dbProposalStore } from './proposal-db-store'
 
 /**
@@ -16,7 +17,7 @@ const url = process.env.DATABASE_URL?.trim()
 
 describe.skipIf(!url)('calendar proposals store (Postgres)', () => {
   let sql: postgres.Sql
-  let db: AppDatabase
+  let db: CalendarDb
   const run = randomUUID()
   const member = `pg-spec-${run}-ana`
   const mailboxId = randomUUID()
@@ -24,7 +25,7 @@ describe.skipIf(!url)('calendar proposals store (Postgres)', () => {
 
   beforeAll(async () => {
     sql = postgres(url!, { prepare: false, max: 2, onnotice: () => {} })
-    db = drizzle(sql) as unknown as AppDatabase
+    db = drizzle(sql, { schema })
     await sql`insert into mailboxes (id, kind, group_id, created_by) values (${mailboxId}, 'shared', ${`g-${run}`}, 'pg-spec')`
     for (const id of mails) {
       await sql`insert into inbox_messages (id, mailbox_id, folder, thread_id, "from", subject, snippet, received_at, size_bytes)

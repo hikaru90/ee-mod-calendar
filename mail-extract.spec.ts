@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LlmHttpError, LlmNotConfiguredError } from '$lib/server/llm/errors'
+import { TestLlmHttpError, TestLlmNotConfiguredError } from 'eigen-sdk/official/test-kernel'
 import {
   APPOINTMENT_MAX_ATTEMPTS,
   buildAppointmentMessages,
@@ -144,11 +144,11 @@ describe('appointment reading: the call', () => {
   })
 
   it('no AI provider and a provider refusal are not retried', async () => {
-    const none = fakeChat(new LlmNotConfiguredError('no provider'))
-    await expect(extractAppointment(none, { userId: 'ana', ...ctx })).rejects.toBeInstanceOf(LlmNotConfiguredError)
+    const none = fakeChat(new TestLlmNotConfiguredError('no provider'))
+    await expect(extractAppointment(none, { userId: 'ana', ...ctx })).rejects.toBeInstanceOf(TestLlmNotConfiguredError)
     expect(none).toHaveBeenCalledTimes(1)
-    const refused = fakeChat(new LlmHttpError(429, 'slow down'))
-    await expect(extractAppointment(refused, { userId: 'ana', ...ctx })).rejects.toBeInstanceOf(LlmHttpError)
+    const refused = fakeChat(new TestLlmHttpError(429, 'slow down'))
+    await expect(extractAppointment(refused, { userId: 'ana', ...ctx })).rejects.toBeInstanceOf(TestLlmHttpError)
     expect(refused).toHaveBeenCalledTimes(1)
   })
 })

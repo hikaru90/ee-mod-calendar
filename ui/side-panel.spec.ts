@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { m } from '$lib/paraglide/messages.js'
+import { m } from '../m'
 import { isoWeek } from './layout'
 import { parseSidePanelHidden, sidePanelKey, sidePanelValue } from './side-panel'
 

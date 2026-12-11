@@ -1,4 +1,4 @@
-import { m } from '$lib/paraglide/messages.js'
+import { m } from '../m'
 import { WEEKDAYS, type Weekday } from '../recurrence'
 import { addDays, dayStart, minutesOfDay, parseDay, weekdayOf } from '../time'
 

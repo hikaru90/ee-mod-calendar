@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { FreeBusyDto, MemberOption } from '../types'
-  import { Button } from '$lib/components/ui/button'
-  import { m } from '$lib/paraglide/messages.js'
+  import { Button } from 'eigen-sdk/official/ui'
+  import { m } from '../m'
   import { localOf } from '../time'
   import { dayItems, longDay } from './layout'
 

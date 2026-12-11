@@ -1,10 +1,13 @@
 import type { ConnectionsDeps } from './connections'
 import type { ConflictLog, SyncPassResult } from './engine'
+import { auditOf, keysOf } from 'eigen-sdk/official'
+import { calendarContext } from '../context'
+import { calendarDb } from '../db'
 
 /**
- * Live wiring for calendar sync: the DB store over the app pool, the host OAuth service's client for
+ * Live wiring for calendar sync, through the SDK context: the DB store on the module's own connection, the host OAuth service's client for
  * Calendar (tokens, refresh: plan/phase-seo-modules.md S5), global fetch, the member's zone, kernel
- * events for connects and conflicts. Before the deps are handed out, the tokens calendar stored
+ * events for connects and conflicts (with the member who caused them). Before the deps are handed out, the tokens calendar stored
  * itself before the host service are moved into host grants (once; a failure fails loud and is
  * retried on the next use).
  */
@@ -13,21 +16,15 @@ let depsPromise: Promise<ConnectionsDeps> | null = null
 
 export function syncDeps(): Promise<ConnectionsDeps> {
   depsPromise ??= (async (): Promise<ConnectionsDeps> => {
-    const { appSql, createScopedDrizzle } = await import('$lib/server/db')
-    const { env } = await import('$lib/server/env/private-env')
+    const ctx = calendarContext()
     const { dbSyncStore } = await import('./db-store')
-    const { tokenSeal } = await import('./seal')
+    const { tokenSeal, TOKEN_KEY_PURPOSE } = await import('./seal')
     const { calendarOAuth } = await import('./oauth-client')
     const { importLegacyTokens } = await import('./connections')
     const { timeZoneFor } = await import('../live')
-    const { appKernel } = await import('$lib/server/boot')
-    const { emitKernelEvent } = await import('$lib/kernel/events')
-    const { moduleSource } = await import('$lib/kernel/cloudevents')
-    const audit: ConnectionsDeps['audit'] = async ({ type, principalId, payload }) => {
-      const kernel = await appKernel()
-      await emitKernelEvent(kernel.eventSink, { type, principalId, source: moduleSource('calendar'), payload })
-    }
-    const store = dbSyncStore(createScopedDrizzle(appSql))
+    const events = auditOf(ctx)
+    const audit: ConnectionsDeps['audit'] = ({ type, principalId, payload }) => events.emit({ type, principalId, payload })
+    const store = dbSyncStore(calendarDb(ctx))
     const deps: ConnectionsDeps = {
       store,
       oauth: calendarOAuth(),
@@ -42,7 +39,7 @@ export function syncDeps(): Promise<ConnectionsDeps> {
       audit,
     }
     if ((await store.connectionsWithLegacyTokens()).length > 0) {
-      const moved = await importLegacyTokens(deps, tokenSeal(env.TENANT_MASTER_KEY))
+      const moved = await importLegacyTokens(deps, tokenSeal(await keysOf(ctx).legacyKey(TOKEN_KEY_PURPOSE)))
       if (moved > 0) console.info('[calendar-sync] moved calendar tokens into the host OAuth service', { connections: moved })
     }
     return deps

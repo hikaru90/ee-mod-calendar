@@ -1,9 +1,7 @@
 import type { ProposalGuest } from './proposal-store'
 import { z } from 'zod'
-import type { AiTaskId } from '$lib/ai-usage/tasks'
-import type { ChatMessage } from '$lib/server/llm/llm-client'
-import { parseLlmJsonPayload } from '$lib/server/memory/llm-json-content'
-import { extractChatContent } from '$lib/server/ontology/llm-json'
+import { extractChatContent, parseLlmJsonPayload, type ChatMessage, type JsonChatInput } from 'eigen-sdk/official'
+import { calendarContext } from './context'
 import { isTimeZone, parseWall, wallToInstant } from './time'
 import { CALENDAR_LIMITS } from './types'
 
@@ -22,13 +20,8 @@ export const APPOINTMENT_MAX_ATTEMPTS = 3
 /** How much of a mail's body the model reads (the newest text comes first in a reply). */
 export const APPOINTMENT_BODY_CHARS = 20_000
 
-export type AppointmentChat = (input: {
-  userId: string
-  messages: ChatMessage[]
-  temperature?: number
-  task: AiTaskId
-  responseFormat?: 'json_object'
-}) => Promise<unknown>
+/** The gateway call (the SDK's JSON chat input; `task` is the AI-usage task `calendar.mail_proposal`). */
+export type AppointmentChat = (input: JsonChatInput) => Promise<unknown>
 
 export type MailPersonIn = { name: string | null; address: string }
 
@@ -188,7 +181,6 @@ export async function extractAppointment(chat: AppointmentChat, input: { userId:
 
 /** The live gateway call: on the company's AI provider, attributed to the mailbox holder. */
 export const liveAppointmentChat: AppointmentChat = async (input) => {
-  const { llmChatCompletion } = await import('$lib/server/llm/llm-client')
-  const { onCompanyProvider } = await import('$lib/server/llm/company-provider')
-  return onCompanyProvider(() => llmChatCompletion(input))
+  const { llm } = calendarContext()
+  return llm.onCompanyProvider(() => llm.chat(input))
 }

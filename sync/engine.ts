@@ -1,7 +1,7 @@
 import type { EventRow } from '../store'
 import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
 import { randomUUID } from 'node:crypto'
-import type { OAuthClient } from '$lib/server/oauth'
+import type { ModuleOAuthClientKept } from 'eigen-sdk/official'
 import { asCalendar, type Fetch, type SyncProvider } from './oauth'
 import {
   CursorExpired,
@@ -47,7 +47,7 @@ export type ConflictLog = {
 export type SyncDeps = {
   store: SyncStore
   /** The host OAuth service's client for Calendar (sign-in, sealed tokens, refresh). */
-  oauth: OAuthClient
+  oauth: ModuleOAuthClientKept
   fetch: Fetch
   /** The member's zone (all-day events from a provider carry none). */
   zoneOf: (memberId: string) => Promise<string>

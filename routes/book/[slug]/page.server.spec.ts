@@ -1,14 +1,19 @@
 import type { CalendarCallsPort } from '../../../event-calls'
 import { describe, expect, it } from 'vitest'
-import { createMemoryRateLimiter } from '$lib/server/mail/api-send'
+import { bindTestPageActions, bindTestPageHost } from 'eigen-sdk/official/test-kernel'
 import { createBookingPage } from '../../../booking'
 import { memoryBookingStore } from '../../../booking-store'
+import { createMemoryRateLimiter } from '../../../rate-limit'
 import { fixture, user } from '../../../test-fixtures'
 import { _deps, actions, load } from './+page.server'
 
 /** The public booking page (Contribute 70ec4809): never cached, unknown slugs show nothing, rate-limited per visitor. */
 
 const SLUG = 'slug-of-ana-0123456789'
+
+// The error and refusal shapes come from the SDK's page host (the core's in the app).
+bindTestPageHost()
+bindTestPageActions()
 
 async function setup() {
   const f = fixture()

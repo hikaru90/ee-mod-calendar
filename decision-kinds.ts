@@ -1,4 +1,4 @@
-import { defineDecisionKind } from '$lib/server/decisions/kind'
+import type { DecisionKindSpecFull } from 'eigen-sdk/official'
 
 /**
  * Calendar's decision kinds (plan/phase-company-brain.md §5) — wish baf740d2, "describe an
@@ -8,6 +8,9 @@ import { defineDecisionKind } from '$lib/server/decisions/kind'
  * choices, the people the person may invite, the word spans of what they said), so Jev decides
  * every one of them — never the chat model, never a keyword rule (owner decision, 2026-12-04).
  * event-parse.ts lays out the candidates and turns Jev's answers into the dialog's fields.
+ *
+ * Plain specs (calendar is on the SDK): the core's catalog (modules/decision-kinds.ts) makes them kinds,
+ * checking `task` against its AI-usage tasks; the module asks through `decisionsOf(ctx)` (event-parse.ts).
  *
  * ENFORCED from the start: there is no current judge, and nothing is saved without the person —
  * the answers only prefill the dialog, which they review, change and save as before.
@@ -35,6 +38,9 @@ const INSTRUCTIONS =
 
 const TASK = 'calendar.event_parse' as const
 
+/** A spec, typed (identity): checked against the SDK's shape here, made a kind by the core's catalog. */
+const spec = <I, C extends string>(def: DecisionKindSpecFull<I, C>): DecisionKindSpecFull<I, C> => def
+
 // ─── The day ───
 
 export type EventDayInput = EventTextInput & {
@@ -44,7 +50,7 @@ export type EventDayInput = EventTextInput & {
   label: string
 }
 
-export const calendarEventDay = defineDecisionKind<EventDayInput, 'meant' | 'not_meant'>({
+export const calendarEventDay = spec<EventDayInput, 'meant' | 'not_meant'>({
   id: 'calendar.event_day',
   module: 'calendar',
   title: 'Is this the day of the described event?',
@@ -73,7 +79,7 @@ const hourCriteria = (verb: string) =>
   ) as Record<HourChoice, string>
 
 export type StartHourChoice = 'unsaid' | 'all_day' | HourChoice
-export const calendarEventStartHour = defineDecisionKind<EventTextInput, StartHourChoice>({
+export const calendarEventStartHour = spec<EventTextInput, StartHourChoice>({
   id: 'calendar.event_start_hour',
   module: 'calendar',
   title: 'At which hour does the described event start?',
@@ -92,7 +98,7 @@ export const calendarEventStartHour = defineDecisionKind<EventTextInput, StartHo
 })
 
 export type EndHourChoice = 'unsaid' | HourChoice
-export const calendarEventEndHour = defineDecisionKind<EventTextInput, EndHourChoice>({
+export const calendarEventEndHour = spec<EventTextInput, EndHourChoice>({
   id: 'calendar.event_end_hour',
   module: 'calendar',
   title: 'At which hour does the described event end?',
@@ -115,7 +121,7 @@ export type EventQuarterInput = EventTextInput & { which: 'start' | 'end'; hour:
 const quarterState = (i: EventQuarterInput) =>
   [said(i), '', `# Known already\nThe event ${i.which === 'start' ? 'starts' : 'ends'} in the hour ${String(i.hour).padStart(2, '0')}:00–${String(i.hour).padStart(2, '0')}:59.`].join('\n')
 
-export const calendarEventQuarter = defineDecisionKind<EventQuarterInput, QuarterChoice>({
+export const calendarEventQuarter = spec<EventQuarterInput, QuarterChoice>({
   id: 'calendar.event_quarter',
   module: 'calendar',
   title: 'At which quarter of its hour does the described event start or end?',
@@ -138,7 +144,7 @@ export const calendarEventQuarter = defineDecisionKind<EventQuarterInput, Quarte
 
 export const REPEATS = ['none', 'daily', 'weekdays', 'weekly', 'every_two_weeks', 'monthly', 'yearly'] as const
 export type RepeatChoice = (typeof REPEATS)[number]
-export const calendarEventRepeat = defineDecisionKind<EventTextInput, RepeatChoice>({
+export const calendarEventRepeat = spec<EventTextInput, RepeatChoice>({
   id: 'calendar.event_repeat',
   module: 'calendar',
   title: 'Does the described event repeat, and how often?',
@@ -161,7 +167,7 @@ export const calendarEventRepeat = defineDecisionKind<EventTextInput, RepeatChoi
 })
 
 export type VisibilityChoice = 'unsaid' | 'company' | 'busy' | 'private'
-export const calendarEventVisibility = defineDecisionKind<EventTextInput, VisibilityChoice>({
+export const calendarEventVisibility = spec<EventTextInput, VisibilityChoice>({
   id: 'calendar.event_visibility',
   module: 'calendar',
   title: 'What may colleagues see of the described event?',
@@ -180,7 +186,7 @@ export const calendarEventVisibility = defineDecisionKind<EventTextInput, Visibi
   logInput: () => ({}),
 })
 
-export const calendarEventCall = defineDecisionKind<EventTextInput, 'with_call' | 'without_call'>({
+export const calendarEventCall = spec<EventTextInput, 'with_call' | 'without_call'>({
   id: 'calendar.event_call',
   module: 'calendar',
   title: 'Does the described event get a video call?',
@@ -204,7 +210,7 @@ export type EventGuestInput = EventTextInput & {
 }
 const guestQuestion = (i: EventGuestInput) => `# The person this question is about\n${i.person.label}`
 
-export const calendarEventGuest = defineDecisionKind<EventGuestInput, 'invited' | 'not_invited'>({
+export const calendarEventGuest = spec<EventGuestInput, 'invited' | 'not_invited'>({
   id: 'calendar.event_guest',
   module: 'calendar',
   title: 'Is this person a guest of the described event?',
@@ -233,7 +239,7 @@ export type EventSpanInput = EventTextInput & {
 }
 const spanQuestion = (i: EventSpanInput) => `# The words this question is about\n"${i.span}"`
 
-export const calendarEventSpan = defineDecisionKind<EventSpanInput, 'title' | 'place' | 'neither'>({
+export const calendarEventSpan = spec<EventSpanInput, 'title' | 'place' | 'neither'>({
   id: 'calendar.event_span',
   module: 'calendar',
   title: 'Are these words the title or the place of the described event?',

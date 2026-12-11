@@ -1,6 +1,6 @@
 import type { CalendarCallsPort } from './event-calls'
-import { getPort } from '$lib/module-host/ports'
-import type { CallsRefusalCode, CallsScheduler } from '$lib/ports/calls'
+import type { CallsRefusalCode, CallsScheduler } from './calls-port'
+import { calendarContext } from './context'
 import { CalendarError } from './errors'
 
 /**
@@ -26,7 +26,7 @@ function refusal(out: { code: CallsRefusalCode; message: string }): CalendarErro
   return new CalendarError(code, `Calls: ${out.message}`)
 }
 
-const scheduler = () => getPort<CallsScheduler>('calls.scheduler')
+const scheduler = () => calendarContext().ports.get<CallsScheduler>('calls.scheduler')
 
 export function liveCalendarCalls(): CalendarCallsPort {
   return {
