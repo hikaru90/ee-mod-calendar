@@ -238,7 +238,7 @@ describe('/m/calendar', () => {
     const bad = await actions.save({
       locals: signedIn('ana'),
       request: post(
-        [...fields, ['endTime', '14:00']].filter(
+        [...fields, ['endTime', '14:00'] as [string, string]].filter(
           ([k], i, a) => k !== 'endTime' || i === a.length - 1,
         ),
       ),
@@ -335,6 +335,7 @@ describe('/m/calendar: reminders and calls (K3)', () => {
         return { callId: `call-${booked.length}`, invited: 0 }
       },
       canJoin: async () => false,
+      invite: async () => ({ invited: 0 }),
     }
   })
   const save = (extra: Array<[string, string]> = []) =>

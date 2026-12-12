@@ -211,7 +211,7 @@ describe('calendar decision kinds', () => {
       'calendar.event_span': { ...base, span: 'secret dentist', at: 0, words: 2 },
     }
     for (const kind of CALENDAR_DECISION_KINDS) {
-      const logged = JSON.stringify(kind.logInput(inputs[kind.id] ?? base))
+      const logged = JSON.stringify(kind.logInput((inputs[kind.id] ?? base) as never))
       expect(logged).not.toContain('secret')
       expect(logged).not.toContain('dentist')
     }

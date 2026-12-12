@@ -368,6 +368,7 @@ describe('calendar.* tools: reminders and calls', () => {
         return { callId: 'call-1', invited: 0 }
       },
       canJoin: async () => false,
+      invite: async () => ({ invited: 0 }),
     }
     expect(tools['calendar.add_call']).toMatchObject({
       auditClass: 'external',
