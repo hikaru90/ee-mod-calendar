@@ -65,7 +65,7 @@ describe('event-dialog.svelte', () => {
       occurrenceStart: null,
       proposalId: null,
       withCall: false,
-      callLink: null,
+      hadCall: false,
       input: {
         title: 'Call with Northwind',
         allDay: false,
