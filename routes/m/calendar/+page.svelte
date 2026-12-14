@@ -106,10 +106,7 @@
       form !== formAtOpen &&
       form &&
       'action' in form &&
-      (form.action === 'save' ||
-        form.action === 'delete' ||
-        form.action === 'addCall' ||
-        form.action === 'removeCall')
+      (form.action === 'save' || form.action === 'delete')
       ? shownErrorOf(form)
       : null,
   )

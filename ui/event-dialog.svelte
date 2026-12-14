@@ -4,7 +4,7 @@
   import { applyParsed } from '../form'
   import type { MemberOption, Visibility } from '../types'
   import { flushSync, untrack } from 'svelte'
-  import { deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, EventFormSections } from 'eigen-sdk/official/ui'
+  import { deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, GuestPicker, Textarea } from 'eigen-sdk/official/ui'
   import type { AgentReport } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { WEEKDAYS, type Weekday } from '../recurrence'
@@ -18,11 +18,13 @@
    * a repeating event it asks first: this event or all events (the date
    * fields follow the choice). Guests of someone else's event see it read
    * only. Nothing is saved until Save.
-   * Round 12-10: the form is the shared event form New call uses too (who,
-   * title, when, where, notes): guests outside by address for any new event,
-   * colleagues from a searchable list; the video call is a choice under where.
-   * K3: a video call on the event — "With a video call" for a new one, Add a
-   * video call / Remove call on a saved one, and Join (guests too).
+   * Wish 69d2a3f1 (Ony): title and description first as one block, then
+   * who (the shared GuestPicker: colleagues from a list, guests outside by
+   * address), when, where, visibility. Where takes a room, an address or
+   * another provider's call link; next to it "Video call in our workspace"
+   * (new and saved events alike): Save books it (calendar.create_event
+   * with_call / calendar.add_call) and the guests outside get the link by
+   * email; unticking it on a saved event runs calendar.remove_call.
    */
   let {
     open = $bindable(false),
@@ -73,13 +75,13 @@
   let guests = $state<string[]>([...start.guests])
   let external = $state([...start.externalGuests])
   let confirmDelete = $state(false)
-  let withCall = $state(false)
-  /** With a video call: another provider's link instead of ours (empty: our own call). */
-  let callLink = $state('')
-  let sections = $state<ReturnType<typeof EventFormSections> | null>(null)
+  /** "Video call in our workspace" (wish 69d2a3f1): on for a saved event that has one; Save adds or removes it. */
+  const hadCall = start.joinUrl !== null
+  let withCall = $state(hadCall)
+  let picker = $state<ReturnType<typeof GuestPicker> | null>(null)
   /** An address still typed in the guest field is a guest too: in the list (and the posted form) before Save posts. */
   function takeTypedGuests() {
-    sections?.commitGuests()
+    picker?.commit()
     flushSync()
   }
 
@@ -136,6 +138,10 @@
   const isNew = start.id === null
   const fromMail = start.proposalId !== null
   const forOne = $derived(start.inSeries && scope === 'one')
+  /** Our call has one booked time and someone to call: a timed, non-repeating event with a guest. */
+  const callPossible = $derived(
+    !f.allDay && repeatChoice === 'none' && !start.inSeries && (guests.length > 0 || external.length > 0),
+  )
   const title = fromMail
     ? m.calendar_dialog_from_mail()
     : isNew
@@ -273,27 +279,12 @@
         use:enhance={saved}
       >
         {#if start.id}<input type="hidden" name="id" value={start.id} />{/if}
+        {#if hadCall}<input type="hidden" name="hadCall" value="on" />{/if}
         {#if start.proposalId}<input
             type="hidden"
             name="proposalId"
             value={start.proposalId}
           />{/if}
-        <EventFormSections
-          bind:this={sections}
-          idPrefix="event"
-          people={members}
-          bind:emails={external}
-          bind:memberIds={guests}
-          guestHint={m.calendar_dialog_guests_hint()}
-          who={!forOne}
-          bind:title={f.title}
-          titleLabel={m.calendar_label_title()}
-          titleRequired
-          titleMax={CALENDAR_LIMITS.title}
-          bind:notes={f.notes}
-          notesMax={CALENDAR_LIMITS.notes}
-          names={{ title: 'title', notes: 'notes', member: 'guest', email: 'guestEmail', emailName: 'guestEmailName' }}
-        >
           {#snippet before()}
             {#if start.inSeries}
               <input type="hidden" name="scope" value={scope} />
@@ -487,21 +478,29 @@
                 bind:value={f.location}
               />
             </div>
-            {#if isNew && !fromMail && !f.allDay && repeatChoice === 'none'}
-              <label class="flex items-start gap-2 text-sm" data-testid="event-with-call">
-                <input type="checkbox" name="withCall" class="mt-1" bind:checked={withCall} />
-                <span
-                  ><span class="font-medium">{m.calendar_call_with()}</span> —
-                  <span class="text-muted-foreground">{m.calendar_call_add_hint()}</span></span
-                >
-              </label>
-              {#if withCall}
-                <div class="grid gap-1.5">
-                  <Label for="event-call-link">{m.calls_form_external_label()}</Label>
-                  <Input id="event-call-link" name="callLink" type="url" placeholder="https://" bind:value={callLink} />
-                  <p class="text-xs text-muted-foreground">{m.calls_form_external_hint()}</p>
-                </div>
-              {/if}
+            {#if !fromMail && !forOne}
+              <div class="grid gap-1" data-testid="event-with-call">
+                <label class="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="withCall"
+                    class="mt-1"
+                    bind:checked={withCall}
+                    disabled={!withCall && !callPossible}
+                  />
+                  <span class="font-medium">{m.calendar_call_workspace()}</span>
+                </label>
+                {#if withCall && start.joinUrl}
+                  <div class="flex flex-wrap items-center gap-2 pl-6">
+                    <Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button>
+                  </div>
+                  <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_keeps_time()}</p>
+                {:else if withCall}
+                  <p class="pl-6 text-xs text-muted-foreground" data-testid="event-call-info">{m.calendar_call_workspace_hint()}</p>
+                {:else if !callPossible}
+                  <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_workspace_needs()}</p>
+                {/if}
+              </div>
             {/if}
           {/snippet}
           {#snippet extraSections()}
@@ -524,7 +523,44 @@
               {/each}
             </fieldset>
           {/snippet}
-        </EventFormSections>
+          {@render before()}
+          <div class="flex flex-col gap-1.5" data-testid="event-section-title">
+            <Label for="event-title">{m.calendar_label_title()}</Label>
+            <Input
+              id="event-title"
+              name="title"
+              bind:value={f.title}
+              required
+              maxlength={CALENDAR_LIMITS.title}
+            />
+            <Label for="event-notes" class="sr-only">{m.calendar_label_description()}</Label>
+            <Textarea
+              id="event-notes"
+              name="notes"
+              rows={3}
+              maxlength={CALENDAR_LIMITS.notes}
+              placeholder={m.calendar_label_description()}
+              bind:value={f.notes}
+            />
+          </div>
+          {#if !forOne}
+            <section class="flex flex-col gap-4" data-testid="event-section-who">
+              <GuestPicker
+                bind:this={picker}
+                idPrefix="event"
+                people={members}
+                bind:emails={external}
+                bind:memberIds={guests}
+                hint={m.calendar_dialog_guests_hint()}
+                fieldNames={{ member: 'guest', email: 'guestEmail', emailName: 'guestEmailName' }}
+              />
+            </section>
+          {/if}
+          <section class="flex flex-col gap-2" data-testid="event-section-when">{@render whenSection()}</section>
+          <section class="flex flex-col gap-3 border-t border-border pt-4" data-testid="event-section-where">
+            {@render whereSection()}
+          </section>
+          {@render extraSections()}
 
         {#if error}<ErrorNotice
             {error}
@@ -544,32 +580,6 @@
           >
         </div>
       </form>
-
-      {#if !isNew && !fromMail}
-        <section class="grid gap-2 border-t border-border pt-3" data-testid="event-call">
-          {#if start.joinUrl}
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-sm font-medium">{m.calendar_call_label()}</span>
-              <Button href={start.joinUrl} size="sm" data-testid="event-join-call"
-                >{m.calendar_call_join()}</Button
-              >
-              <form method="POST" action="?/removeCall" use:enhance={saved}>
-                <input type="hidden" name="id" value={start.id} />
-                <Button type="submit" variant="ghost" size="sm">{m.calendar_call_remove()}</Button>
-              </form>
-            </div>
-            <p class="text-xs text-muted-foreground">{m.calendar_call_keeps_time()}</p>
-          {:else if !start.allDay && !start.inSeries}
-            <form method="POST" action="?/addCall" class="grid gap-1" use:enhance={saved}>
-              <input type="hidden" name="id" value={start.id} />
-              <Button type="submit" variant="outline" size="sm" class="justify-self-start"
-                >{m.calendar_call_add()}</Button
-              >
-              <p class="text-xs text-muted-foreground">{m.calendar_call_add_hint()}</p>
-            </form>
-          {/if}
-        </section>
-      {/if}
 
       {#if !isNew}
         <form

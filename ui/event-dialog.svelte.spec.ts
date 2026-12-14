@@ -181,29 +181,36 @@ describe('event-dialog.svelte', () => {
     await expect.element(page.getByRole('button', { name: 'Save', exact: true })).toBeInTheDocument()
   })
 
-  it('the New call layout (round 12-10): who, title, when, where, visibility, notes — in that order; guests by address and notes are posted', async () => {
+  it('wish 69d2a3f1: title and description first as one block, then who, when, where, visibility; no other-provider field', async () => {
     render(EventDialog, {
       open: true,
       draft: newDraft({ day: '2026-11-16', time: '14:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
       members,
       timeZones,
     })
-    const order = ['who', 'title', 'when', 'where', 'notes'].map((s) => page.getByTestId(`event-section-${s}`).element())
+    const order = ['title', 'who', 'when', 'where'].map((s) => page.getByTestId(`event-section-${s}`).element())
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
     expect(page.getByTestId('event-section-where').element().compareDocumentPosition(page.getByTestId('event-visibility').element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The description sits in the title block, right under the title.
+    expect(page.getByTestId('event-section-title').element().contains(page.getByRole('textbox', { name: 'Description' }).element())).toBe(true)
+    await expect.element(page.getByRole('textbox', { name: 'Location' })).toHaveAttribute(
+      'placeholder',
+      'A room, an address or an external call link (Google, Teams, Zoom …)',
+    )
     await page.getByRole('textbox', { name: 'Title' }).fill('Kick-off')
+    await page.getByRole('textbox', { name: 'Description' }).fill('Bring the numbers')
     await page.getByLabelText('Guests (email)').fill('kunde@example.org')
     await userEvent.keyboard('{Enter}')
-    await page.getByRole('textbox', { name: 'Notes' }).fill('Bring the numbers')
-    await page.getByRole('checkbox', { name: /With a video call/ }).click()
-    await page.getByLabelText('Other call link (Zoom, Teams, Google Meet …)').fill('https://zoom.us/j/1')
+    await page.getByRole('checkbox', { name: 'Video call in our workspace' }).click()
+    await expect.element(page.getByTestId('event-call-info')).toHaveTextContent(/sends an invitation with the call link to the guests’ email addresses/)
+    expect(document.querySelector('[name="callLink"]')).toBeNull()
     const out = posted()
     expect(out.input.notes).toBe('Bring the numbers')
     expect(out.input.attendees).toEqual([{ email: 'kunde@example.org' }])
     expect(out.withCall).toBe(true)
-    expect(out.callLink).toBe('https://zoom.us/j/1')
+    expect(out.hadCall).toBe(false)
   })
 
   it('a failed save shows the plain sentence with agent instructions', async () => {
@@ -227,38 +234,42 @@ describe('event-dialog.svelte', () => {
       guests: ['ben'],
     }
 
-    it('a new timed event can be saved “With a video call”; all day or repeating, it can’t', async () => {
+    it('our call needs a timed, single event with a guest: otherwise the choice is off with the reason', async () => {
       render(EventDialog, {
         open: true,
-        draft: newDraft({ day: '2026-11-16', time: '14:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
+        draft: { ...newDraft({ day: '2026-11-16', time: '14:00', timeZone: 'Europe/Berlin', visibility: 'busy' }), guests: ['ben'] },
         members,
         timeZones,
       })
-      await page.getByRole('checkbox', { name: /With a video call/ }).click()
+      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      await call.click()
       expect(posted().withCall).toBe(true)
+      await call.click()
       await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('WEEKLY')
-      await expect.element(page.getByTestId('event-with-call')).not.toBeInTheDocument()
+      await expect.element(call).toBeDisabled()
+      await expect.element(page.getByText(/A video call needs a start time/)).toBeInTheDocument()
       await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('none')
       await page.getByRole('checkbox', { name: 'All day' }).click()
-      await expect.element(page.getByTestId('event-with-call')).not.toBeInTheDocument()
+      await expect.element(call).toBeDisabled()
     })
 
-    it('a saved event without a call offers “Add a video call” (posts the event)', async () => {
+    it('a saved event without a call offers the same choice in the edit form (Save adds it)', async () => {
       render(EventDialog, { open: true, draft: saved, members, timeZones })
-      const add = page.getByRole('button', { name: 'Add a video call' })
-      await expect.element(add).toBeInTheDocument()
-      const form = add.element().closest('form')!
-      expect(form.getAttribute('action')).toBe('?/addCall')
-      expect(new FormData(form).get('id')).toBe('e1')
+      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      await expect.element(call).not.toBeChecked()
+      await call.click()
+      expect(posted()).toMatchObject({ id: 'e1', withCall: true, hadCall: false })
+      await expect.element(page.getByRole('button', { name: 'Add a video call' })).not.toBeInTheDocument()
     })
 
-    it('an event with a call: Join goes to the call, Remove call takes it off, the time stays', async () => {
+    it('an event with a call: ticked, Join goes to the call, unticking and Save takes it off', async () => {
       render(EventDialog, { open: true, draft: { ...saved, callId: 'c1', joinUrl: '/calls/c1' }, members, timeZones })
+      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      await expect.element(call).toBeChecked()
       await expect.element(page.getByRole('link', { name: 'Join call' })).toHaveAttribute('href', '/calls/c1')
-      const remove = page.getByRole('button', { name: 'Remove call' })
-      expect(remove.element().closest('form')!.getAttribute('action')).toBe('?/removeCall')
-      await expect.element(page.getByText(/To move the event, remove the call first/)).toBeInTheDocument()
-      await expect.element(page.getByRole('button', { name: 'Add a video call' })).not.toBeInTheDocument()
+      await expect.element(page.getByText(/The call is booked for this time/)).toBeInTheDocument()
+      await call.click()
+      expect(posted()).toMatchObject({ id: 'e1', withCall: false, hadCall: true })
     })
 
     it('a guest joins from someone else’s event too', async () => {

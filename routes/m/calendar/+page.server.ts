@@ -2,7 +2,6 @@ import { redirect } from '@sveltejs/kit'
 import { pageHost, toolErrorCode } from 'eigen-sdk/official'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
 import { CalendarError } from '../../../errors'
-import { addCall, removeCall } from '../../../event-calls'
 import { eventFormInput, todayIn } from '../../../form'
 import {
   calendarAction,
@@ -203,7 +202,7 @@ export const actions = {
     const actor = personActor(locals.user)
     const form = await request.formData()
     return calendarAction('save', 'Saving an event in the calendar', async () => {
-      const { id, occurrenceStart, proposalId, withCall, callLink, input } = eventFormInput(form)
+      const { id, occurrenceStart, proposalId, withCall, hadCall, input } = eventFormInput(form)
       // An appointment from mail, edited: Save accepts it (the event + the invitation).
       if (proposalId !== null) {
         const out = await acceptProposal(await liveProposalDeps(), actor, proposalId, input)
@@ -211,17 +210,19 @@ export const actions = {
       }
       // The same registry tools `ee` and the agent use (saving your own event never waits for approval).
       const fields = eventToolFields(input)
-      if (id === null)
-        await asPerson(actor, 'calendar.create_event', {
-          ...fields,
-          ...(withCall ? { with_call: true, ...(callLink ? { call_link: callLink } : {}) } : {}),
-        })
-      else
-        await asPerson(actor, 'calendar.update_event', {
-          id,
-          ...fields,
-          ...(occurrenceStart ? { occurrence_start: occurrenceStart } : {}),
-        })
+      if (id === null) {
+        await asPerson(actor, 'calendar.create_event', { ...fields, ...(withCall ? { with_call: true } : {}) })
+        return { action: 'save' as const, ok: true }
+      }
+      // "Video call in our workspace" unticked: the call comes off first (while it has one the event keeps its time).
+      if (hadCall && !withCall) await asPerson(actor, 'calendar.remove_call', { id })
+      await asPerson(actor, 'calendar.update_event', {
+        id,
+        ...fields,
+        ...(occurrenceStart ? { occurrence_start: occurrenceStart } : {}),
+      })
+      // Ticked on a saved event: booked for its (saved) time, guests outside get the link by email.
+      if (withCall && !hadCall) await asPerson(actor, 'calendar.add_call', { id })
       return { action: 'save' as const, ok: true }
     })
   },
@@ -318,24 +319,6 @@ export const actions = {
       const { disconnect } = await import('../../../sync/connections')
       await disconnect(await liveSyncDeps(), actor.userId, text(form, 'provider'))
       return { action: 'sync' as const, ok: true }
-    })
-  },
-  /** The dialog's "Add a video call": booked for the event's time with its guests (K3). */
-  addCall: async ({ locals, request }) => {
-    const actor = personActor(locals.user)
-    const form = await request.formData()
-    return calendarAction('addCall', 'Adding a video call to an event', async () => {
-      await addCall(await liveCalendarDeps(), actor, text(form, 'id'), {})
-      return { action: 'addCall' as const, ok: true }
-    })
-  },
-  /** The dialog's "Remove call" (the meeting itself stays booked). */
-  removeCall: async ({ locals, request }) => {
-    const actor = personActor(locals.user)
-    const form = await request.formData()
-    return calendarAction('removeCall', 'Removing the video call from an event', async () => {
-      await removeCall(await liveCalendarDeps(), actor, text(form, 'id'))
-      return { action: 'removeCall' as const, ok: true }
     })
   },
   /** The "Full week" switch, and the hint about events on days not shown: the work days or all seven. */

@@ -61,7 +61,7 @@ describe('eventFormInput', () => {
       occurrenceStart: null,
       proposalId: null,
       withCall: false,
-      callLink: null,
+      hadCall: false,
       input: {
         title: ' Planning ',
         allDay: false,
@@ -220,14 +220,15 @@ describe('the dialog for an appointment found in mail (K7 Edit)', () => {
 })
 
 describe('a video call on the event (K3)', () => {
-  it('the posted form says whether a new event gets a call', () => {
+  it('the posted form says whether the event should carry our call and whether it had one', () => {
     const form = new FormData()
     form.set('title', 'x')
     form.set('withCall', 'on')
-    expect(eventFormInput(form).withCall).toBe(true)
-    expect(eventFormInput(form).callLink).toBeNull()
-    form.set('callLink', ' https://zoom.us/j/1 ')
-    expect(eventFormInput(form).callLink).toBe('https://zoom.us/j/1')
+    expect(eventFormInput(form)).toMatchObject({ withCall: true, hadCall: false })
+    expect(eventFormInput(form)).not.toHaveProperty('callLink')
+    form.set('hadCall', 'on')
+    form.delete('withCall')
+    expect(eventFormInput(form)).toMatchObject({ withCall: false, hadCall: true })
     expect(eventFormInput(new FormData()).withCall).toBe(false)
   })
 

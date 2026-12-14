@@ -190,14 +190,15 @@ const text = (form: FormData, key: string): string => {
 }
 const all = (form: FormData, key: string): string[] => form.getAll(key).filter((v): v is string => typeof v === 'string')
 
-/** The posted dialog → which event (and instance), the service input, and whether a new event gets a video call. */
+/** The posted dialog → which event (and instance), the service input, and whether it should carry our video call (and had one). */
 export function eventFormInput(form: FormData): {
   id: string | null
   occurrenceStart: string | null
   proposalId: string | null
+  /** "Video call in our workspace" ticked. Another provider's link goes in the location. */
   withCall: boolean
-  /** With a video call: another provider's link (null: our own call server). */
-  callLink: string | null
+  /** The saved event had our call when the dialog opened (Save then keeps, or with withCall off removes, it). */
+  hadCall: boolean
   input: EventInput
 } {
   const allDay = form.get('allDay') === 'on'
@@ -238,7 +239,7 @@ export function eventFormInput(form: FormData): {
     occurrenceStart: one ? text(form, 'occurrenceStart') : null,
     proposalId: proposalId === '' ? null : proposalId,
     withCall: form.get('withCall') === 'on',
-    callLink: text(form, 'callLink').trim() || null,
+    hadCall: form.get('hadCall') === 'on',
     input,
   }
 }

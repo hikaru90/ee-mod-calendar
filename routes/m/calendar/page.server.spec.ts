@@ -379,22 +379,25 @@ describe('/m/calendar: reminders and calls (K3)', () => {
     expect(occ.event).toMatchObject({ callId: 'call-1', joinUrl: '/calls/call-1' })
   })
 
-  it('Add a call and Remove call on a saved event', async () => {
-    const e = await createEvent(f.deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
-    expect(await actions.addCall({ locals: signedIn('ana'), request: post([['id', e.id]]) } as never)).toEqual({
-      action: 'addCall',
+  it('Save on a saved event: “Video call in our workspace” ticked adds the call, unticked removes it', async () => {
+    const e = await createEvent(f.deps, user('ana'), timed('2026-11-16', '10:00', '10:30', { title: 'Customer call', attendees: [{ memberId: 'ben' }] }))
+    expect(await actions.save({ locals: signedIn('ana'), request: save([['id', e.id], ['withCall', 'on']]) } as never)).toEqual({
+      action: 'save',
       ok: true,
     })
     expect((await getEvent(f.deps, user('ana'), e.id)).callId).toBe('call-1')
-    expect(await actions.addCall({ locals: signedIn('ana'), request: post([['id', e.id]]) } as never)).toMatchObject({
-      status: 400,
-      data: { action: 'addCall' },
-    })
-    expect(await actions.removeCall({ locals: signedIn('ana'), request: post([['id', e.id]]) } as never)).toEqual({
-      action: 'removeCall',
-      ok: true,
-    })
-    expect((await getEvent(f.deps, user('ana'), e.id)).callId).toBeNull()
+    // Kept ticked: nothing booked twice.
+    await actions.save({ locals: signedIn('ana'), request: save([['id', e.id], ['withCall', 'on'], ['hadCall', 'on']]) } as never)
+    expect(booked).toEqual(['ana:Customer call'])
+    // Unticked: the call comes off before the event is saved, so its time can move in the same Save.
+    expect(
+      await actions.save({
+        locals: signedIn('ana'),
+        request: save([['id', e.id], ['hadCall', 'on'], ['startTime', '11:00'], ['endTime', '11:30']]),
+      } as never),
+    ).toEqual({ action: 'save', ok: true })
+    const after = await getEvent(f.deps, user('ana'), e.id)
+    expect(after.callId).toBeNull()
   })
 })
 
