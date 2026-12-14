@@ -49,6 +49,7 @@ export const CORE_MODULE_IDS = [
   'recap',
   'repos',
   'search-console',
+  'support',
   'trace-hub',
   'traces',
   'website',

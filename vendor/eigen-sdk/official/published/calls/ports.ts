@@ -29,6 +29,8 @@ export type CallsBooking = {
   timeZone: string
   /** Another provider's link instead of a room of our own. */
   externalUrl: string | null
+  /** The meeting's agenda (itinerary) in order, booked with it; Calls checks it (calls.schedule's rules). Absent: none. */
+  agenda?: Array<{ title: string; plannedMinutes: number | null }>
 }
 
 export type CallsScheduler = {

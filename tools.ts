@@ -165,6 +165,20 @@ const eventFields = {
     ),
 }
 const eventInput = z.object(eventFields).strict()
+/** A new meeting's agenda (itinerary): Calls checks its limits (calls.schedule's agenda). */
+const callAgenda = z
+  .array(
+    z
+      .object({
+        title: z.string().min(1),
+        planned_minutes: z.number().int().min(1).optional().describe('the time planned for it'),
+      })
+      .strict(),
+  )
+  .optional()
+  .describe('the meeting’s agenda (itinerary) points in order (title, planned_minutes), booked with the call')
+const toCallAgenda = (points: z.infer<typeof callAgenda>) =>
+  points?.map((p) => ({ title: p.title, plannedMinutes: p.planned_minutes ?? null }))
 const createInput = z
   .object({
     ...eventFields,
@@ -177,6 +191,7 @@ const createInput = z
       .url()
       .optional()
       .describe('with with_call: another provider’s link (Zoom, Teams, Meet …) instead of our own call server'),
+    agenda: callAgenda,
   })
   .strict()
 const updateInput = z
@@ -289,6 +304,7 @@ const addCallInput = z
       .url()
       .optional()
       .describe('book it on another provider’s link (Zoom, Teams, Meet …) instead of our own call server'),
+    agenda: callAgenda,
   })
   .strict()
 const eventIdInput = z.object({ id: z.string().min(1) }).strict()
@@ -526,20 +542,21 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.create_event',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Add an event to the calendar of the person you work for — title, time, place, notes, once or repeating (rrule), with colleagues and people outside as guests, optionally with a video call (with_call). Visibility defaults to their default.',
+        'Add an event to the calendar of the person you work for — title, time, place, notes, once or repeating (rrule), with colleagues and people outside as guests, optionally with a video call (with_call) and its agenda (itinerary). Visibility defaults to their default.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: { title?: string }) => `Added "${input.title ?? ''}" to the calendar`,
       inputSchema: createInput,
       permission: { roles: ['admin', 'member', 'agent'] },
       handler: async (ctx, input) => {
-        const { with_call, call_link, ...fields } = createInput.parse(input)
+        const { with_call, call_link, agenda, ...fields } = createInput.parse(input)
         if (call_link !== undefined && !with_call) throw new CalendarError('invalid', 'call_link needs with_call: true')
+        if (agenda !== undefined && agenda.length > 0 && !with_call) throw new CalendarError('invalid', 'agenda needs with_call: true')
         const d = await deps()
         const actor = await actorOf(ctx)
         return {
           event: with_call
-            ? await createEventWithCall(d, actor, toEventInput(fields), { externalUrl: call_link })
+            ? await createEventWithCall(d, actor, toEventInput(fields), { externalUrl: call_link, agenda: toCallAgenda(agenda) })
             : await createEvent(d, actor, toEventInput(fields)),
         }
       },
@@ -706,7 +723,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.add_call',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Put a video call on an event of the person you work for: books a meeting for the event’s time with its guests (colleagues join from the event; guests outside the company get the call link by email), or links a call they are in (call_id). Join from the event (event.joinUrl) or from its reminder. Timed events that don’t repeat only; while it has a call the event keeps its time.',
+        'Put a video call on an event of the person you work for: books a meeting for the event’s time with its guests (colleagues join from the event; guests outside the company get the call link by email), or links a call they are in (call_id). A booked meeting can get its agenda (itinerary) with it. Join from the event (event.joinUrl) or from its reminder. Timed events that don’t repeat only; while it has a call the event keeps its time.',
       auditClass: 'external',
       approvalRisk: 'external',
       activity: (input: { id?: string; call_id?: string }) =>
@@ -721,6 +738,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           event: await addCall(await deps(), await actorOf(ctx), i.id, {
             callId: i.call_id,
             externalUrl: i.external_url,
+            agenda: toCallAgenda(i.agenda),
           }),
         }
       },

@@ -202,7 +202,7 @@ export const actions = {
     const actor = personActor(locals.user)
     const form = await request.formData()
     return calendarAction('save', 'Saving an event in the calendar', async () => {
-      const { id, occurrenceStart, proposalId, withCall, hadCall, input } = eventFormInput(form)
+      const { id, occurrenceStart, proposalId, withCall, hadCall, agenda, input } = eventFormInput(form)
       // An appointment from mail, edited: Save accepts it (the event + the invitation).
       if (proposalId !== null) {
         const out = await acceptProposal(await liveProposalDeps(), actor, proposalId, input)
@@ -210,8 +210,13 @@ export const actions = {
       }
       // The same registry tools `ee` and the agent use (saving your own event never waits for approval).
       const fields = eventToolFields(input)
+      // A new call's agenda (itinerary), booked with it (calls.schedule's agenda).
+      const callAgenda =
+        agenda.length > 0
+          ? { agenda: agenda.map((p) => ({ title: p.title, ...(p.plannedMinutes !== null ? { planned_minutes: p.plannedMinutes } : {}) })) }
+          : {}
       if (id === null) {
-        await asPerson(actor, 'calendar.create_event', { ...fields, ...(withCall ? { with_call: true } : {}) })
+        await asPerson(actor, 'calendar.create_event', { ...fields, ...(withCall ? { with_call: true, ...callAgenda } : {}) })
         return { action: 'save' as const, ok: true }
       }
       // "Video call in our workspace" unticked: the call comes off first (while it has one the event keeps its time).
@@ -222,7 +227,7 @@ export const actions = {
         ...(occurrenceStart ? { occurrence_start: occurrenceStart } : {}),
       })
       // Ticked on a saved event: booked for its (saved) time, guests outside get the link by email.
-      if (withCall && !hadCall) await asPerson(actor, 'calendar.add_call', { id })
+      if (withCall && !hadCall) await asPerson(actor, 'calendar.add_call', { id, ...callAgenda })
       return { action: 'save' as const, ok: true }
     })
   },

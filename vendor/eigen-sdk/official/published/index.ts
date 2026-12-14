@@ -17,6 +17,7 @@ import { shell as moduleHubShell } from './module-hub/shell'
 import { shell as recapShell } from './recap/shell'
 import { shell as reposShell } from './repos/shell'
 import { shell as searchConsoleShell } from './search-console/shell'
+import { shell as supportShell } from './support/shell'
 import { shell as traceHubShell } from './trace-hub/shell'
 import { shell as tracesShell } from './traces/shell'
 import { shell as websiteShell } from './website/shell'
@@ -48,6 +49,7 @@ export const PUBLISHED_SHELL = [
   recapShell,
   reposShell,
   searchConsoleShell,
+  supportShell,
   traceHubShell,
   tracesShell,
   websiteShell,

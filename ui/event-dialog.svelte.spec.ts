@@ -66,6 +66,7 @@ describe('event-dialog.svelte', () => {
       proposalId: null,
       withCall: false,
       hadCall: false,
+      agenda: [],
       input: {
         title: 'Call with Northwind',
         allDay: false,
@@ -211,6 +212,12 @@ describe('event-dialog.svelte', () => {
     expect(out.input.attendees).toEqual([{ email: 'kunde@example.org' }])
     expect(out.withCall).toBe(true)
     expect(out.hadCall).toBe(false)
+    expect(out.agenda).toEqual([])
+    // The call's agenda (itinerary), booked with it: the same field Calls' New call has.
+    await page.getByTestId('event-call-agenda').getByTestId('agenda-field-add').click()
+    await page.getByRole('textbox', { name: 'Agenda point 1' }).fill('Intro')
+    await page.getByRole('textbox', { name: 'Planned minutes for point 1' }).fill('5')
+    expect(posted().agenda).toEqual([{ title: 'Intro', plannedMinutes: 5 }])
   })
 
   it('a failed save shows the plain sentence with agent instructions', async () => {

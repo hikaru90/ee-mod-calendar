@@ -199,6 +199,8 @@ export function eventFormInput(form: FormData): {
   withCall: boolean
   /** The saved event had our call when the dialog opened (Save then keeps, or with withCall off removes, it). */
   hadCall: boolean
+  /** With a new video call: its agenda (itinerary) as the dialog's agenda field sent it (JSON of the kit's agendaInput); [] when none. */
+  agenda: Array<{ title: string; plannedMinutes: number | null }>
   input: EventInput
 } {
   const allDay = form.get('allDay') === 'on'
@@ -240,8 +242,22 @@ export function eventFormInput(form: FormData): {
     proposalId: proposalId === '' ? null : proposalId,
     withCall: form.get('withCall') === 'on',
     hadCall: form.get('hadCall') === 'on',
+    agenda: agendaOf(text(form, 'agenda')),
     input,
   }
+}
+
+/** The dialog's agenda field (JSON of agendaInput's points); the tool and Calls check each point. */
+function agendaOf(raw: string): Array<{ title: string; plannedMinutes: number | null }> {
+  if (raw.trim() === '') return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new CalendarError('invalid', 'The agenda could not be read: send it again.')
+  }
+  if (!Array.isArray(parsed)) throw new CalendarError('invalid', 'The agenda is a list of points.')
+  return parsed as Array<{ title: string; plannedMinutes: number | null }>
 }
 
 /** Today in a zone (`YYYY-MM-DD`). */

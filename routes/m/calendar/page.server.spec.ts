@@ -336,11 +336,14 @@ describe('/m/calendar', () => {
 
 describe('/m/calendar: reminders and calls (K3)', () => {
   const booked: string[] = []
+  const agendas: unknown[] = []
   beforeEach(() => {
     booked.length = 0
+    agendas.length = 0
     f.deps.calls = {
       book: async (userId, input) => {
         booked.push(`${userId}:${input.title}`)
+        agendas.push(input.agenda)
         return { callId: `call-${booked.length}`, invited: 0 }
       },
       canJoin: async () => false,
@@ -386,6 +389,28 @@ describe('/m/calendar: reminders and calls (K3)', () => {
     expect(booked).toEqual(['ana:Customer call'])
     const [occ] = await listCalendar(f.deps, user('ana'), NOV)
     expect(occ.event).toMatchObject({ callId: 'call-1', joinUrl: '/calls/call-1' })
+  })
+
+  it('“Video call in our workspace” books the agenda (itinerary) typed in the dialog with the call — new event and saved one', async () => {
+    const agenda = JSON.stringify([
+      { title: 'Intro', plannedMinutes: 5 },
+      { title: 'Next steps', plannedMinutes: null },
+    ])
+    expect(
+      await actions.save({ locals: signedIn('ana'), request: save([['withCall', 'on'], ['agenda', agenda]]) } as never),
+    ).toEqual({ action: 'save', ok: true })
+    const e = await createEvent(f.deps, user('ana'), timed('2026-11-16', '12:00', '12:30', { title: 'Follow-up', attendees: [{ memberId: 'ben' }] }))
+    expect(
+      await actions.save({
+        locals: signedIn('ana'),
+        request: save([['id', e.id], ['withCall', 'on'], ['agenda', agenda]]),
+      } as never),
+    ).toEqual({ action: 'save', ok: true })
+    const points = [
+      { title: 'Intro', plannedMinutes: 5 },
+      { title: 'Next steps', plannedMinutes: null },
+    ]
+    expect(agendas).toEqual([points, points])
   })
 
   it('Save on a saved event: “Video call in our workspace” ticked adds the call, unticked removes it', async () => {

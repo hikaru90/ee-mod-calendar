@@ -28,6 +28,7 @@ export * from './dashboard'
 export { bindOfficialHost, officialHost, OFFICIAL_HOST_FORMAT, type OfficialHost } from './host'
 export * from './auth'
 export * from './oauth'
+export * from './public'
 export * from './pages'
 export * from './shell'
 // Wave 3a (the makers' hub modules): route types, hub services, the trace / contribute wires, the OAuth relay.
@@ -97,3 +98,5 @@ export type { DriveActor, DriveErrorCode, DriveFilesPort, DriveGrantEntry, Drive
 // ── drive step 3 (appended): UUIDs (the office model's annotate needs them; the core re-exports) ──
 // The office model itself is the subpath eigen-sdk/official/office/..., never re-exported here.
 export * from './random-uuid'
+// ── CRM groundwork (appended): the interaction ledger (ctx.interactions; plan/phase-crm.md §3.1) ──
+export * from './interactions'

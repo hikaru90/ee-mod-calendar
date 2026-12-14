@@ -219,3 +219,15 @@ export * as AlertDialog from './alert-dialog'
 export { AppUpdatedError, loadChunk, type CheckUpdated } from './core/src/lib/app-update/detect'
 export { checkUpdated, reloadPage } from './core/src/lib/app-update/state.svelte'
 export { default as AppUpdatedNotice } from './core/src/lib/components/app-updated-notice.svelte'
+// ── agenda (appended): the meeting agenda editor shared by Calls (New call, the call's agenda overlay) and
+// Calendar (an event's video call): ordered points with optional planned minutes; agendaInput turns the
+// rows into what calls.schedule / calls.agenda_set / calendar.create_event's agenda take.
+export { default as AgendaField } from './core/src/lib/components/event-form/agenda-field.svelte'
+export {
+  agendaInput,
+  moveRow,
+  newRow,
+  rowsOf,
+  type AgendaPointInput,
+  type AgendaRow,
+} from './core/src/lib/components/event-form/agenda-rows'

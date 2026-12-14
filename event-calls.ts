@@ -30,7 +30,12 @@ export type CallBooking = {
   timeZone: string
   /** Another provider's link (Zoom, Teams, Meet …) instead of a room of our own. */
   externalUrl: string | null
+  /** The meeting's agenda (itinerary) in order, set with the booking; Calls checks it. Absent: none. */
+  agenda?: AgendaPoints
 }
+
+/** Agenda points as typed for a new meeting (calls.schedule's agenda): a title and optional planned minutes. */
+export type AgendaPoints = Array<{ title: string; plannedMinutes: number | null }>
 
 export type CalendarCallsPort = {
   /** Book a meeting as this person (calls.schedule). A refusal is a CalendarError with Calls' reason. */
@@ -56,13 +61,14 @@ function optionalId(value: unknown, label: string): string | null {
 
 /**
  * Add a call to the person's own event: link `callId` (a call they are in),
- * or book one for the event's slot (`externalUrl`: on another provider).
+ * or book one for the event's slot (`externalUrl`: on another provider;
+ * `agenda`: the meeting's itinerary, booked with it).
  */
 export async function addCall(
   d: CalendarDeps,
   actor: Actor,
   rawId: unknown,
-  input: { callId?: unknown; externalUrl?: unknown },
+  input: { callId?: unknown; externalUrl?: unknown; agenda?: AgendaPoints },
 ): Promise<EventDto> {
   const v = await viewerOf(d, actor)
   const { row, guests } = await visibleRow(d, v, rawId)
@@ -74,6 +80,8 @@ export async function addCall(
   const linked = optionalId(input.callId, 'A call id')
   const externalUrl = optionalId(input.externalUrl, 'A call link')
   if (linked !== null && externalUrl !== null) throw invalid('Link a call or give another provider’s link, not both.')
+  const agenda = input.agenda !== undefined && input.agenda.length > 0 ? input.agenda : undefined
+  if (linked !== null && agenda !== undefined) throw invalid('A linked call keeps its own agenda: set it in the call, not with the link.')
   const calls = callsOf(d)
   let callId: string
   let invited = 0
@@ -92,6 +100,7 @@ export async function addCall(
       guests: emails,
       timeZone: row.timeZone,
       externalUrl,
+      ...(agenda ? { agenda } : {}),
     })
     callId = booked.callId
     invited = booked.invited
@@ -123,7 +132,7 @@ export async function createEventWithCall(
   d: CalendarDeps,
   actor: Actor,
   input: EventInput,
-  call: { externalUrl?: unknown },
+  call: { externalUrl?: unknown; agenda?: AgendaPoints },
 ): Promise<EventDto> {
   const event = await createEvent(d, actor, input)
   try {

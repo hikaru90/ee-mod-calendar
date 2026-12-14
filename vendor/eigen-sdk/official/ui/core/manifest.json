@@ -1,11 +1,11 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "30b7a6a56e1d5a4d6d68a85f0a32b67aca6e6434",
+  "commit": "b9fcea7d20e1215f1afe0a4788b3b5282616a3dc",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
       "source": "contracts/official-module.ts",
-      "sha256": "0b869ffa8314db87d7a80419f36dfb65f0f267247fa8667f7a1c9bcaf3b99855"
+      "sha256": "30385467d5da0d1444c8ce07ea0656ee5cf6f3e0b8aba55c1f618d55193e0252"
     },
     {
       "path": "official/ui/core/src/lib/access/capabilities.ts",
@@ -101,6 +101,16 @@
       "path": "official/ui/core/src/lib/components/error-notice.svelte",
       "source": "src/lib/components/error-notice.svelte",
       "sha256": "18f7496c86ec0b78a8458b0b73b4988b660df405f1f9431926649ec9289cc7f3"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/event-form/agenda-field.svelte",
+      "source": "src/lib/components/event-form/agenda-field.svelte",
+      "sha256": "8cddd025bf055c1707847ce78c7d3003a71dd1fcd069d05bde107d74b2b405cf"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/event-form/agenda-rows.ts",
+      "source": "src/lib/components/event-form/agenda-rows.ts",
+      "sha256": "403d555318007ac97719b0729b7b3e1fe8f764c1c179b6d911c0d6970b075626"
     },
     {
       "path": "official/ui/core/src/lib/components/event-form/email-guest.ts",
@@ -675,7 +685,7 @@
     {
       "path": "official/ui/core/src/lib/shell/module-icon.ts",
       "source": "src/lib/shell/module-icon.ts",
-      "sha256": "acaf1040ae8cf669e693f73774d154ee9f77437ecfde9fe382f98ab33d41c1ca"
+      "sha256": "6d6d22a2e287f3897da9e1a5a6951111b7e45c2fa3b11d41456703866826ae6c"
     },
     {
       "path": "official/ui/core/src/lib/shell/module-tone.ts",
@@ -784,6 +794,14 @@
         "brand_tab_material",
         "brand_tab_social",
         "brand_tab_style",
+        "calls_agenda_add_point",
+        "calls_agenda_minutes_placeholder",
+        "calls_agenda_move_down",
+        "calls_agenda_move_up",
+        "calls_agenda_point_minutes",
+        "calls_agenda_point_placeholder",
+        "calls_agenda_point_title",
+        "calls_agenda_remove_point",
         "calls_form_colleagues_label",
         "calls_form_guests_label",
         "calls_form_no_one_found",
@@ -952,7 +970,7 @@
       "files": [
         {
           "path": "official/ui/core/src/lib/paraglide/messages/_index.js",
-          "sha256": "5a50a17e4ca7f1fe9bfe6f4c049771263600de4256d8096f8d170b1cd0a9cb0c"
+          "sha256": "b24a64bd423045d54fd81dede3801dd421c0c9d1b4eea8e6baf0acf1e64bb8f3"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/brain_title.js",
@@ -977,6 +995,38 @@
         {
           "path": "official/ui/core/src/lib/paraglide/messages/brand_tab_style.js",
           "sha256": "4aafe48530a5e40854defd8efdd9cd64749f0b56a210241ce12fec7c77bf367b"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_add_point.js",
+          "sha256": "55e13c81a71851b6d83b06fa6a569210616b862189d79f5042fd6a49fb3b8585"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_minutes_placeholder.js",
+          "sha256": "c69dbcc9921e5d93daa094f402ad2e5e4fcc18863d4356f834d4fa552c679927"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_move_down.js",
+          "sha256": "7be8615a74f67b18c6d0bf9569cf8b3c63a8afc5a10bbe9273faea3ff311ab14"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_move_up.js",
+          "sha256": "664210dc555911e4557ca285d912da5247102de03371ee07b19fcd2f97e7d123"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_point_minutes.js",
+          "sha256": "e23cf3c4e55cb47034174b53ebdd21fad02a27a5ccbf47f3a34b51c9570bfe58"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_point_placeholder.js",
+          "sha256": "a2bbd66d071aa0571cb56f87555328bc1228da032510486ed93dbbd62c45ca13"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_point_title.js",
+          "sha256": "b5932407fd8a90ab6e859e146c2f419dd5e73bfb786ae562f9de448b116029e7"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/calls_agenda_remove_point.js",
+          "sha256": "d272ca1c67e51d8fb1542af2256af415c8561e0d1236b6b979a182ccf905f1d3"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/calls_form_colleagues_label.js",

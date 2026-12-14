@@ -4,8 +4,8 @@
   import { applyParsed } from '../form'
   import type { MemberOption, Visibility } from '../types'
   import { flushSync, untrack } from 'svelte'
-  import { deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, GuestPicker, Textarea } from 'eigen-sdk/official/ui'
-  import type { AgentReport } from 'eigen-sdk/official/ui'
+  import { AgendaField, agendaInput, deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, GuestPicker, Textarea } from 'eigen-sdk/official/ui'
+  import type { AgendaRow, AgentReport } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { WEEKDAYS, type Weekday } from '../recurrence'
   import { CALENDAR_LIMITS, VISIBILITIES, VISIBILITY_COPY } from '../types'
@@ -78,6 +78,8 @@
   /** "Video call in our workspace" (wish 69d2a3f1): on for a saved event that has one; Save adds or removes it. */
   const hadCall = start.joinUrl !== null
   let withCall = $state(hadCall)
+  /** A call booked on Save: its agenda (itinerary), booked with it — the same field Calls' New call has. */
+  let agendaRows = $state<AgendaRow[]>([])
   let picker = $state<ReturnType<typeof GuestPicker> | null>(null)
   /** An address still typed in the guest field is a guest too: in the list (and the posted form) before Save posts. */
   function takeTypedGuests() {
@@ -497,6 +499,11 @@
                   <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_keeps_time()}</p>
                 {:else if withCall}
                   <p class="pl-6 text-xs text-muted-foreground" data-testid="event-call-info">{m.calendar_call_workspace_hint()}</p>
+                  <div class="grid gap-1.5 pl-6" data-testid="event-call-agenda">
+                    <span class="text-sm font-medium">{m.calendar_call_agenda()}</span>
+                    <AgendaField bind:rows={agendaRows} />
+                    <input type="hidden" name="agenda" value={JSON.stringify(agendaInput(agendaRows))} />
+                  </div>
                 {:else if !callPossible}
                   <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_workspace_needs()}</p>
                 {/if}

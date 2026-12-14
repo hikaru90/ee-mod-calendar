@@ -1,7 +1,8 @@
 import type { ModuleData } from './data'
+import { moduleServicePrincipal, type ModuleDeliveredEvent } from './events'
 import { bindOfficialHost } from './host'
 import type { ModuleLlm } from './llm'
-import type { OfficialModuleContext } from './module'
+import type { OfficialModuleContext, RegistryCall } from './module'
 import type { ModulePeople } from './people'
 import type { ModulePush } from './push'
 import type { ToolContext, ToolPrincipal } from './tools'
@@ -693,4 +694,145 @@ function testCauseChain(err: Error): string {
     cur = cur.cause
   }
   return parts.join(' ← ')
+}
+
+// ── CRM groundwork (appended): an in-memory interaction ledger ────────────────────────────────────
+import {
+  parseInteractionReport,
+  normalizeInteractionAddress,
+  type HostInteractions,
+  type Interaction,
+  type InteractionsBackfill,
+  type InteractionSummary,
+} from './interactions'
+
+/**
+ * An in-memory interaction ledger (the semantics of $lib/server/interactions): reports are validated
+ * and upserted per (module, sourceId), an opted-out member's are skipped, `list` pages newest first,
+ * `summary` counts exchanges as the core does. `optOut(userId)` stands in for the member's switch;
+ * `recorded` holds the ids a live ledger would have emitted `interactions.recorded` for (none for a backfill's).
+ */
+export function memoryInteractions(): HostInteractions & {
+  rows: Map<string, Interaction>
+  optedOut: Set<string>
+  recorded: string[]
+  backfills: Map<string, InteractionsBackfill>
+  optOut(userId: string): void
+} {
+  const rows = new Map<string, Interaction>()
+  const optedOut = new Set<string>()
+  const recorded: string[] = []
+  const backfills = new Map<string, InteractionsBackfill>()
+  let seq = 0
+  const key = (moduleId: string, sourceId: string) => `${moduleId}\u0000${sourceId}`
+  const touches = (i: Interaction, wanted: Set<string>) => i.participants.some((p) => wanted.has(p.address))
+  const newestFirst = (a: Interaction, b: Interaction) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id.localeCompare(a.id)
+  const addressesOf = (list: string[]) => new Set(list.map((a) => normalizeInteractionAddress(a)).filter((a): a is string => a !== null))
+  return {
+    rows,
+    optedOut,
+    recorded,
+    backfills,
+    optOut(userId) {
+      optedOut.add(userId)
+      for (const [k, r] of rows) if (r.memberUserId === userId) rows.delete(k)
+    },
+    async report(moduleId, reports, options) {
+      const list = (Array.isArray(reports) ? reports : [reports]).map(parseInteractionReport)
+      let stored = 0
+      let skipped = 0
+      for (const r of list) {
+        if (r.memberUserId !== null && optedOut.has(r.memberUserId)) {
+          skipped++
+          continue
+        }
+        const k = key(moduleId, r.sourceId)
+        const held = rows.get(k)
+        const id = held?.id ?? `interaction-${String(++seq).padStart(6, '0')}`
+        rows.set(k, { id, sourceModule: moduleId, ...r, participants: r.participants.map((p) => ({ ...p })) })
+        if (!held && options?.backfill !== true) recorded.push(id)
+        stored++
+      }
+      return { stored, skipped }
+    },
+    async withdraw(moduleId, sourceIds) {
+      let removed = 0
+      for (const id of typeof sourceIds === 'string' ? [sourceIds] : sourceIds) if (rows.delete(key(moduleId, id))) removed++
+      return { removed }
+    },
+    provideBackfill(moduleId, backfill) {
+      if (backfills.has(moduleId)) throw new Error(`module ${moduleId} already provides an interactions backfill`)
+      backfills.set(moduleId, backfill)
+      return () => {
+        if (backfills.get(moduleId) === backfill) backfills.delete(moduleId)
+      }
+    },
+    async list(q) {
+      const wanted = addressesOf(q.addresses)
+      const limit = q.limit ?? 50
+      const all = [...rows.values()]
+        .filter((i) => touches(i, wanted))
+        .filter((i) => !q.kinds || q.kinds.includes(i.sourceKind))
+        .filter((i) => !q.since || i.occurredAt >= q.since)
+        .filter((i) => !q.until || i.occurredAt < q.until)
+        .sort(newestFirst)
+      const start = q.cursor ? all.findIndex((i) => i.id === q.cursor) + 1 : 0
+      const items = all.slice(start, start + limit)
+      return { items, next: start + limit < all.length ? (items.at(-1)?.id ?? null) : null }
+    },
+    async summary(addresses, now = new Date()) {
+      const day = 86_400_000
+      return [...addressesOf(addresses)].map((address): InteractionSummary => {
+        const mine = [...rows.values()].filter((i) => i.participants.some((p) => p.address === address))
+        const past = mine.filter((i) => i.occurredAt <= now)
+        const exchange = (i: Interaction) => (i.exchangeId === null ? i.id : `${i.sourceKind}:${i.exchangeId}`)
+        const distinct = (list: Interaction[]) => new Set(list.map(exchange)).size
+        const future = mine.filter((i) => i.occurredAt > now && i.sourceKind === 'meeting').sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
+        const byMember = new Map<string, Interaction[]>()
+        for (const i of past) if (i.memberUserId) byMember.set(i.memberUserId, [...(byMember.get(i.memberUserId) ?? []), i])
+        return {
+          address,
+          lastInteractionAt: past.sort(newestFirst)[0]?.occurredAt ?? null,
+          nextMeetingAt: future[0]?.occurredAt ?? null,
+          last30Days: distinct(past.filter((i) => i.occurredAt.getTime() > now.getTime() - 30 * day)),
+          last90Days: distinct(past.filter((i) => i.occurredAt.getTime() > now.getTime() - 90 * day)),
+          inbound: distinct(past.filter((i) => i.direction === 'inbound')),
+          outbound: distinct(past.filter((i) => i.direction === 'outbound')),
+          internal: distinct(past.filter((i) => i.direction === 'internal')),
+          meetings: distinct(past.filter((i) => i.direction === 'meeting')),
+          members: [...byMember]
+            .map(([memberUserId, list]) => ({ memberUserId, count: distinct(list), lastAt: list.sort(newestFirst)[0]!.occurredAt }))
+            .sort((a, b) => b.count - a.count || b.lastAt.getTime() - a.lastAt.getTime() || a.memberUserId.localeCompare(b.memberUserId)),
+        }
+      })
+    },
+    async isOptedOut(userId) {
+      return optedOut.has(userId)
+    },
+  }
+}
+
+// ── appended (CRM groundwork): driving an event subscription in a module's own spec ─────────────
+
+/**
+ * Calls the module's handler for `event.type` as the host does (the delivered envelope, the
+ * context, the module's own call), so a spec can drive `definition.events` directly. Throws when
+ * the definition does not subscribe to the type.
+ */
+export async function deliverTestEvent<Ctx extends OfficialModuleContext>(
+  definition: { events?: Record<string, (event: ModuleDeliveredEvent, ctx: Ctx, call: RegistryCall) => void | Promise<void>> },
+  ctx: Ctx,
+  event: Partial<ModuleDeliveredEvent> & { type: string; payload: unknown },
+): Promise<void> {
+  const handler = definition.events?.[event.type]
+  if (!handler) throw new Error(`deliverTestEvent: module ${ctx.moduleId} does not subscribe to ${event.type}`)
+  const delivered: ModuleDeliveredEvent = {
+    id: event.id ?? '00000000-0000-4000-8000-000000000001',
+    ts: event.ts ?? new Date().toISOString(),
+    type: event.type,
+    principalId: event.principalId ?? null,
+    source: event.source ?? null,
+    payload: event.payload,
+  }
+  await handler(delivered, ctx, { principal: moduleServicePrincipal(ctx.moduleId), requestId: `event:${delivered.id}:1` })
 }

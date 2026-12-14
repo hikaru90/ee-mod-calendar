@@ -62,6 +62,7 @@ describe('eventFormInput', () => {
       proposalId: null,
       withCall: false,
       hadCall: false,
+      agenda: [],
       input: {
         title: ' Planning ',
         allDay: false,
@@ -220,6 +221,18 @@ describe('the dialog for an appointment found in mail (K7 Edit)', () => {
 })
 
 describe('a video call on the event (K3)', () => {
+  it('a new call’s agenda (itinerary) comes as the agenda field’s JSON; anything else is refused, never guessed', () => {
+    const form = new FormData()
+    form.set('title', 'x')
+    form.set('withCall', 'on')
+    form.set('agenda', JSON.stringify([{ title: 'Intro', plannedMinutes: 5 }]))
+    expect(eventFormInput(form).agenda).toEqual([{ title: 'Intro', plannedMinutes: 5 }])
+    form.set('agenda', '{oops')
+    expect(() => eventFormInput(form)).toThrow(/agenda could not be read/)
+    form.set('agenda', '{"title":"Intro"}')
+    expect(() => eventFormInput(form)).toThrow(/list of points/)
+  })
+
   it('the posted form says whether the event should carry our call and whether it had one', () => {
     const form = new FormData()
     form.set('title', 'x')

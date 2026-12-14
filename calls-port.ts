@@ -15,6 +15,8 @@ export type CallsBooking = {
   guests: string[]
   timeZone: string
   externalUrl: string | null
+  /** The meeting's agenda (itinerary) in order; Calls checks it. Absent: none. */
+  agenda?: Array<{ title: string; plannedMinutes: number | null }>
 }
 
 export type CallsScheduler = {

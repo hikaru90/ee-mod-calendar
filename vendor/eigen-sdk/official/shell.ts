@@ -35,6 +35,7 @@ export const SHELL_ICONS = [
   'contact',
   'globe',
   'hard-drive',
+  'life-buoy',
   'messages-square',
   'palette',
   'search',

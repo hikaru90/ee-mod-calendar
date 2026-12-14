@@ -144,6 +144,27 @@ describe('a call on an event', () => {
     expect(await listCalendar(refused.deps, user('ana'), nov)).toEqual([])
     expect(refused.events.map((e) => e.type)).toEqual(['calendar.event_created', 'calendar.event_deleted'])
   })
+
+  it('a new event with a call books its agenda (itinerary) with the meeting; a linked call keeps its own', async () => {
+    const { deps, booked } = setup()
+    const input = timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] })
+    const agenda = [
+      { title: 'Intro', plannedMinutes: 5 },
+      { title: 'Roadmap', plannedMinutes: null },
+    ]
+    await createEventWithCall(deps, user('ana'), input, { agenda })
+    expect(booked[0]?.agenda).toEqual(agenda)
+
+    // No points: no agenda on the booking.
+    await createEventWithCall(deps, user('ana'), input, { agenda: [] })
+    expect(booked[1]).not.toHaveProperty('agenda')
+
+    const e = await createEvent(deps, user('ana'), input)
+    await expect(addCall(deps, user('ana'), e.id, { callId: 'call-of-ben', agenda })).rejects.toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/own agenda/),
+    })
+  })
 })
 
 describe('sending the meeting link to people outside the company (calendar.invite_to_call)', () => {
