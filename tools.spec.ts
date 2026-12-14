@@ -468,6 +468,33 @@ describe('calendar.event_parse (wish baf740d2)', () => {
     expect(people.some((p) => p.startsWith('member:'))).toBe(true)
   })
 
+  it('privacy mode on: hidden colleagues are no guest candidates; the shown ones are, by name, never by email', async () => {
+    const seen: Array<{ kind: string; people?: string[] }> = []
+    const labels: string[] = []
+    const f = fixture()
+    f.setPrivacy(true, ['olga'])
+    const tool = createCalendarTools({
+      deps: async () => f.deps,
+      agentPerson: async () => null,
+      eventDecide: {
+        one: async (kind) => ({ choice: kind.choices.includes('unsaid') ? 'unsaid' : kind.choices[kind.choices.length - 1]!, distribution: {} }),
+        many: async (kind, inputs) => {
+          if (kind.id === 'calendar.event_guest') {
+            const people = inputs.map((i) => (i as unknown as { person: { key: string; label: string } }).person)
+            seen.push({ kind: kind.id, people: people.map((p) => p.key) })
+            labels.push(...people.map((p) => p.label))
+          }
+          return inputs.map(() => ({ choice: kind.choices[kind.choices.length - 1]!, distribution: {} }))
+        },
+      },
+      contacts: async () => [],
+      now: () => new Date('2026-11-15T08:00:00Z'),
+    }).find((t) => t.name === 'calendar.event_parse')!
+    await tool.handler(humanCtx('ana'), { text: 'lunch at 2', time_zone: 'Europe/Berlin' })
+    expect(seen.flatMap((s) => s.people ?? [])).toEqual(['member:olga'])
+    expect(labels).toEqual(['Olga Owner (a colleague)'])
+  })
+
   it('an agent that is no person has no calendar to describe an event for', async () => {
     await expect(parseTool([]).handler(agentCtx, { text: 'lunch', time_zone: 'Europe/Berlin' })).rejects.toThrow(/Only a person/)
   })

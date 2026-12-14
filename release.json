@@ -1,7 +1,7 @@
 {
   "id": "calendar",
-  "version": "1.3.0",
-  "coreApi": "^1.0.0",
+  "version": "1.4.0",
+  "coreApi": "^1.4.0",
   "mounts": [
     {
       "prefix": "/m/calendar",

@@ -11,6 +11,7 @@ import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } fro
 import { WEEKDAYS } from './recurrence'
 import { reminderMinutes, setReminderMinutes } from './reminders'
 import {
+  colleagueChoices,
   createEvent,
   defaultVisibility,
   deleteEvent,
@@ -511,7 +512,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           event: await parseEventText(
             {
               decide: eventDecide,
-              members: async () => (await d.members()).filter((m) => m.id !== actor.userId).map((m) => ({ id: m.id, name: m.name || m.email })),
+              members: () => colleagueChoices(d, actor.userId),
               contacts: () => contacts(ctx),
               now: clock,
             },

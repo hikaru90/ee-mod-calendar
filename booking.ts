@@ -243,10 +243,12 @@ async function freeSlots(d: BookingDeps, page: BookingPageRow): Promise<Date[]> 
 /** What the public page shows: the title, whose page it is, the slot length and the free slots. */
 export async function publicBookingView(d: BookingDeps, slug: unknown): Promise<PublicBookingView> {
   const page = await publicPage(d, slug)
-  const members = await membersById(d.calendar)
+  const [members, privacy] = await Promise.all([membersById(d.calendar), d.calendar.privacy(null)])
+  const host = members.get(page.ownerId)
   return {
     title: page.title,
-    hostName: members.get(page.ownerId)?.name ?? 'Your host',
+    // A public page has no viewer: with privacy mode on, a hidden host reads "Hidden person".
+    hostName: host === undefined ? 'Your host' : privacy.on ? privacy.displayName(host) : host.name,
     durationMinutes: page.durationMinutes,
     timeZone: page.timeZone,
     slots: (await freeSlots(d, page)).map((s) => s.toISOString()),

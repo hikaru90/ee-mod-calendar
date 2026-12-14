@@ -7,6 +7,7 @@ import type { CalendarDb } from './db'
 import * as schema from './schema'
 import { dbCalendarStore } from './db-store'
 import { createEvent, deleteEvent, freeBusy, listCalendar, updateEvent, type CalendarDeps } from './service'
+import { privacyView } from './test-fixtures'
 
 /**
  * The DB store against real Postgres (the test DB, :5433). Needs DATABASE_URL
@@ -43,6 +44,7 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
       { id: ben, name: 'Ben Ode', email: 'ben@example.com' },
     ],
     roleOf: async (id) => (id === ana || id === ben ? 'member' : null),
+    privacy: async (viewerId) => privacyView({ on: false, shown: [] }, [], viewerId),
     audit: async () => {},
   })
   const asAna = { kind: 'user' as const, userId: ana }

@@ -1,5 +1,5 @@
-import type { CalendarDeps } from './service'
-import type { MemberRole } from 'eigen-sdk/official'
+import type { CalendarDeps, CalendarMember } from './service'
+import type { MemberRole, ModulePrivacyView } from 'eigen-sdk/official'
 import { memoryCalendarStore } from './memory-store'
 
 /**
@@ -12,22 +12,69 @@ export function fixture() {
   const roles: Record<string, MemberRole> = { olga: 'owner', adam: 'admin', ana: 'member', ben: 'member' }
   let clock = Date.parse('2026-11-12T09:00:00Z')
   let ids = 0
+  const members: CalendarMember[] = [
+    { id: 'olga', name: 'Olga Owner', email: 'olga@example.com' },
+    { id: 'adam', name: 'Adam Admin', email: 'adam@example.com' },
+    { id: 'ana', name: 'Ana Lind', email: 'ana@example.com' },
+    { id: 'ben', name: 'Ben Ode', email: 'ben@example.com' },
+  ]
+  /** Privacy mode as the admin set it (off by default, as on every company). */
+  const privacy: { on: boolean; shown: string[] } = { on: false, shown: [] }
   const deps: CalendarDeps = {
     store,
-    members: async () => [
-      { id: 'olga', name: 'Olga Owner', email: 'olga@example.com' },
-      { id: 'adam', name: 'Adam Admin', email: 'adam@example.com' },
-      { id: 'ana', name: 'Ana Lind', email: 'ana@example.com' },
-      { id: 'ben', name: 'Ben Ode', email: 'ben@example.com' },
-    ],
+    members: async () => members,
     roleOf: async (userId) => roles[userId] ?? null,
+    privacy: async (viewerId) => privacyView(privacy, members, viewerId),
     audit: async (e) => {
       events.push(e)
     },
     now: () => new Date((clock += 1000)),
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
   }
-  return { deps, store, events }
+  return {
+    deps,
+    store,
+    events,
+    /** Turns privacy mode on with these people shown (every other member is hidden), or off. */
+    setPrivacy: (on: boolean, shown: string[] = []) => {
+      privacy.on = on
+      privacy.shown = shown
+    },
+  }
+}
+
+export const HIDDEN_PERSON = 'Hidden person'
+
+/**
+ * The core's privacy rule (`$lib/server/privacy/rule.ts`) over the fixture's people, as
+ * `privacyOf(ctx).forViewer` answers it: off = every helper unchanged; on = every member not shown
+ * (and not the viewer) is hidden, no email anywhere people are listed.
+ */
+export function privacyView(setting: { on: boolean; shown: readonly string[] }, people: readonly { id: string }[], viewerId: string | null): ModulePrivacyView {
+  if (!setting.on) {
+    return {
+      on: false,
+      isHidden: () => false,
+      presentPeople: (list) => list.map((p) => ({ ...p })),
+      visiblePeople: (list) => [...list],
+      displayName: (p) => p.name || p.email || '',
+      maskNames: (names) => new Map(names),
+      imageOf: (_id, image) => image,
+      maskPerson: (p) => p,
+    }
+  }
+  const hidden = new Set(people.filter((p) => !setting.shown.includes(p.id) && p.id !== viewerId).map((p) => p.id))
+  const isHidden = (id: string) => hidden.has(id)
+  return {
+    on: true,
+    isHidden,
+    presentPeople: (list) => list.filter((p) => !isHidden(p.id)).map((p) => ({ ...p, email: null })),
+    visiblePeople: (list) => list.filter((p) => !isHidden(p.id)),
+    displayName: (p) => (isHidden(p.id) ? HIDDEN_PERSON : p.name?.trim() || 'Unnamed'),
+    maskNames: (names) => new Map([...names].map(([id, name]): [string, string] => [id, isHidden(id) ? HIDDEN_PERSON : name])),
+    imageOf: (id, image) => (isHidden(id) ? null : image),
+    maskPerson: (p) => (isHidden(p.id) ? { ...p, name: HIDDEN_PERSON, ...(p.image === undefined ? {} : { image: null }) } : p),
+  }
 }
 
 export const user = (userId: string) => ({ kind: 'user' as const, userId })

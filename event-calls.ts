@@ -1,7 +1,7 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
 import { CalendarError } from './errors'
-import { assertOwner, createEvent, eventDto, membersById, updateEvent, viewerOf, visibleRow, type Actor } from './service'
+import { assertOwner, createEvent, eventDto, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 import { localOf } from './time'
 
 /**
@@ -99,7 +99,7 @@ export async function addCall(
   const at = d.now ? d.now() : new Date()
   await d.store.updateEvent(row.id, { callId, updatedAt: at })
   await d.audit({ type: 'calendar.call_added', principalId: v.principalId, payload: { id: row.id, booked: linked === null, invited } })
-  return eventDto({ ...row, callId, updatedAt: at }, guests, await membersById(d), v)
+  return eventDto({ ...row, callId, updatedAt: at }, guests, await namesFor(d, v, await membersById(d)), v)
 }
 
 /** Take the call off the person's own event. The meeting itself stays booked (calls.end ends it). */
@@ -111,7 +111,7 @@ export async function removeCall(d: CalendarDeps, actor: Actor, rawId: unknown):
   const at = d.now ? d.now() : new Date()
   await d.store.updateEvent(row.id, { callId: null, updatedAt: at })
   await d.audit({ type: 'calendar.call_removed', principalId: v.principalId, payload: { id: row.id } })
-  return eventDto({ ...row, callId: null, updatedAt: at }, guests, await membersById(d), v)
+  return eventDto({ ...row, callId: null, updatedAt: at }, guests, await namesFor(d, v, await membersById(d)), v)
 }
 
 /**

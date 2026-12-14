@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "3fc88c9863c9c5cf1317484f87431d4b3dacc85b",
+  "commit": "30b7a6a56e1d5a4d6d68a85f0a32b67aca6e6434",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -145,7 +145,7 @@
     {
       "path": "official/ui/core/src/lib/components/page/page-header.svelte",
       "source": "src/lib/components/page/page-header.svelte",
-      "sha256": "d5278df3a83aa7b5377a85b0b7120757fe1dba512461c6ac41b5002b21cde633"
+      "sha256": "b3bcdf08e352a2795bf8e1a37a66aba3b6daae0bbd9bc3dd655b275b1c51f526"
     },
     {
       "path": "official/ui/core/src/lib/components/page/public-frame.svelte",

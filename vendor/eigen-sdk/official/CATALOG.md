@@ -54,6 +54,7 @@ Import only `eigen-sdk/official` (the barrel), `eigen-sdk/official/ui` (Svelte k
 | Drive step 4 (appended) | `routes.ts` | the request-body idle deadline itself, the one implementation `httpOf(ctx)` also runs (`readBodyWithIdleDeadline`, `RequestBodyStalledError`, `requestBodyStalledResponse`, `REQUEST_BODY_IDLE_TIMEOUT_MS`; moved, core re-exports) |
 | Drive step 4 (appended) | `documents.ts` | `memoryDocumentsOf(ctx)` (Memory's documents that are Drive files: `isMemoryDocument`, `reindexMemoryDocument`) |
 | Drive step 4 (appended) | `directory.ts` | `accountNamesOf(ctx).nameOf(id)` (a member or live co-worker, the core's `accountOf`) |
+| Privacy mode (appended) | `directory.ts` | `privacyOf(ctx).forViewer(viewerId)` → `ModulePrivacyView` (`presentPeople`: hidden people out, email null; `visiblePeople`, `displayName`, `maskNames`, `imageOf`, `maskPerson`, `isHidden`): apply wherever people are shown to people; the host already masks `directoryOf(ctx).memberNames()`, `installOf(ctx).people.displayNames()` and `accountNamesOf(ctx).nameOf()`, never `members()` (mentions, invites, delivery read it) |
 | Drive step 4 (appended) | `data.ts` | LEGACY `companyHandleOf(ctx).current()`: the request's own company handle (else the pool), for tables still in the company schema |
 | Drive step 4 (appended) | `ui/index.ts`, `ui/alert-dialog.ts`, `ui/test-doubles.ts` | `AlertDialog` (the parts used), `AppUpdatedError`/`loadChunk`/`checkUpdated`/`reloadPage`/`AppUpdatedNotice`; specs: `sideSwipe` |
 

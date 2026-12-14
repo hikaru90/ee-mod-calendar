@@ -1,7 +1,7 @@
 import type { CalendarCallsPort } from './event-calls'
 import type { AttendeeRow, CalendarStore, EventPatch, EventRow } from './store'
 import { randomUUID } from 'node:crypto'
-import type { MemberRole } from 'eigen-sdk/official'
+import type { MemberRole, ModulePrivacyView } from 'eigen-sdk/official'
 import { CalendarError } from './errors'
 import { expandSeries, formatRrule, isInstanceStart, parseRrule, RecurrenceError, seriesEnd, WEEKDAYS, type Recurrence, type SeriesTiming, type Weekday } from './recurrence'
 import { dayStart, isTimeZone, localSpan, parseDay, parseWall, wallToInstant } from './time'
@@ -53,12 +53,21 @@ export type CalendarAudit = (event: { type: CalendarEventType; principalId: stri
 
 export type CalendarMember = { id: string; name: string; email: string }
 
+/**
+ * Privacy mode (the core's rule, `privacyOf(ctx).forViewer`): how people read to one viewer
+ * (null: no viewer — the agent on its own, a public booking page). Applied where names and people
+ * are shown; invitations, notifications, mail and stored data keep reading `members`.
+ */
+export type CalendarPrivacy = (viewerId: string | null) => Promise<ModulePrivacyView>
+
 export type CalendarDeps = {
   store: CalendarStore
   /** The people in the company. */
   members: () => Promise<CalendarMember[]>
   /** The person's company role, or null when no such user exists. */
   roleOf: (userId: string) => Promise<MemberRole | null>
+  /** Privacy mode for one viewer (live: the core's privacy service). */
+  privacy: CalendarPrivacy
   audit: CalendarAudit
   /** Calls, for a call on an event (K3; wired outside modules/, since modules never import each other). */
   calls?: CalendarCallsPort
@@ -283,24 +292,59 @@ export function assertOwner(v: Viewer, row: EventRow): void {
 
 // ── views ─────────────────────────────────────────────────────────────────────
 
-const nameOf = (members: Map<string, CalendarMember>, id: string) => members.get(id)?.name || members.get(id)?.email || 'a former member'
+const FORMER_MEMBER = 'a former member'
 
-function attendeeDto(g: AttendeeRow, members: Map<string, CalendarMember>): AttendeeDto {
+const nameOf = (members: Map<string, CalendarMember>, id: string) => members.get(id)?.name || members.get(id)?.email || FORMER_MEMBER
+
+/** A member's name as stored (name, else email): for what goes out to guests (invitation text), never for a view. */
+export async function realNameOf(d: CalendarDeps, id: string): Promise<string> {
+  return nameOf(await membersById(d), id)
+}
+
+/** How a member's name reads to one viewer (an event's owner, its member guests, whose availability). */
+export type Names = (memberId: string) => string
+
+/**
+ * Member names as `v` sees them. Privacy mode off: the name, else the email (as always). On: a
+ * hidden person reads "Hidden person", a shown one their name — never an email.
+ */
+export async function namesFor(d: CalendarDeps, v: Viewer, members: Map<string, CalendarMember>): Promise<Names> {
+  const p = await d.privacy(v.userId)
+  if (!p.on) return (id) => nameOf(members, id)
+  return (id) => {
+    const m = members.get(id)
+    return m ? p.displayName(m) : FORMER_MEMBER
+  }
+}
+
+/**
+ * The colleagues a person picks from (guests, whose availability to show, the event parse's
+ * candidates): everyone but them. Privacy mode on: hidden people left out, a name never an email.
+ */
+export async function colleagueChoices(d: CalendarDeps, userId: string): Promise<Array<{ id: string; name: string }>> {
+  const [members, p] = await Promise.all([d.members(), d.privacy(userId)])
+  return p
+    .visiblePeople(members)
+    .filter((m) => m.id !== userId)
+    .map((m) => ({ id: m.id, name: p.displayName(m) }))
+}
+
+function attendeeDto(g: AttendeeRow, names: Names): AttendeeDto {
   return {
     memberId: g.memberId,
     email: g.email,
-    name: g.memberId !== null ? nameOf(members, g.memberId) : (g.name ?? g.email!),
+    name: g.memberId !== null ? names(g.memberId) : (g.name ?? g.email!),
     role: g.role,
     rsvp: g.rsvp,
   }
 }
 
-export function eventDto(row: EventRow, guests: readonly AttendeeRow[], members: Map<string, CalendarMember>, v: Viewer): EventDto {
+export function eventDto(row: EventRow, guests: readonly AttendeeRow[], names: Names, v: Viewer): EventDto {
   const local = localSpan(row.startsAt, row.endsAt, row.timeZone, row.allDay)
   return {
     id: row.id,
     ownerId: row.ownerId,
-    ownerName: nameOf(members, row.ownerId),
+    ownerName: names(row.ownerId),
     title: row.title,
     notes: row.notes,
     location: row.location,
@@ -315,7 +359,7 @@ export function eventDto(row: EventRow, guests: readonly AttendeeRow[], members:
     rrule: row.rrule,
     seriesId: row.recurrenceId,
     originalStart: row.originalStart?.toISOString() ?? null,
-    attendees: guests.map((g) => attendeeDto(g, members)),
+    attendees: guests.map((g) => attendeeDto(g, names)),
     callId: row.callId,
     joinUrl: row.callId === null ? null : callJoinPath(row.callId),
     source: row.source,
@@ -383,13 +427,13 @@ export async function listCalendar(d: CalendarDeps, actor: Actor, rawRange: { fr
     membersById(d),
     showColleagues(d, actor),
   ])
-  const guests = await guestsByEvent(d, rows)
+  const [guests, names] = await Promise.all([guestsByEvent(d, rows), namesFor(d, v, members)])
   const series = new Map(rows.map((r) => [r.id, r]))
   const own: OccurrenceDto[] = occurrences(rows, window)
     .filter((o) => o.row.status !== 'cancelled')
     .map((o) => {
       const content = o.row
-      const event = eventDto(content, guests.get(seriesKey(content)) ?? [], members, v)
+      const event = eventDto(content, guests.get(seriesKey(content)) ?? [], names, v)
       const { rrule } = series.get(seriesKey(content)) ?? content
       return {
         key: `${content.id}:${o.start.getTime()}`,
@@ -422,7 +466,7 @@ export async function listCalendar(d: CalendarDeps, actor: Actor, rawRange: { fr
         end: o.end.toISOString(),
         allDay: content.allDay,
         ownerId: content.ownerId,
-        ownerName: nameOf(members, content.ownerId),
+        ownerName: names(content.ownerId),
         view: content.visibility,
         title: limitedTitle(content.visibility, content.title),
         status: content.status,
@@ -436,7 +480,7 @@ export async function listCalendar(d: CalendarDeps, actor: Actor, rawRange: { fr
 export async function getEvent(d: CalendarDeps, actor: Actor, rawId: unknown): Promise<EventDto> {
   const v = await viewerOf(d, actor)
   const { row, guests } = await visibleRow(d, v, rawId)
-  return eventDto(row, guests, await membersById(d), v)
+  return eventDto(row, guests, await namesFor(d, v, await membersById(d)), v)
 }
 
 /**
@@ -452,7 +496,7 @@ export async function freeBusy(
   input: { memberIds?: unknown; from?: unknown; to?: unknown },
 ): Promise<FreeBusyDto[]> {
   const window = parseRange(input)
-  await viewerOf(d, actor)
+  const v = await viewerOf(d, actor)
   const members = await membersById(d)
   if (!Array.isArray(input.memberIds) || input.memberIds.length === 0) throw invalid('Say whose availability to show (memberIds).')
   if (input.memberIds.length > CALENDAR_LIMITS.freeBusyMembers) throw invalid(`At most ${CALENDAR_LIMITS.freeBusyMembers} people at once.`)
@@ -463,9 +507,10 @@ export async function freeBusy(
   const rows = await d.store.inRange(ids, window.from, window.to)
   const guests = await guestsByEvent(d, rows)
   const all = occurrences(rows, window).filter((o) => o.row.status !== 'cancelled')
+  const names = await namesFor(d, v, members)
   return ids.map((memberId) => ({
     memberId,
-    name: nameOf(members, memberId),
+    name: names(memberId),
     blocks: all
       .filter((o) => {
         if (o.row.ownerId === memberId) return true
@@ -653,7 +698,7 @@ export async function createEvent(d: CalendarDeps, actor: Actor, input: EventInp
     principalId: v.principalId,
     payload: { id: row.id, recurring: row.rrule !== null, guests: attendees.length, ...(origin.source !== 'local' ? { source: origin.source } : {}) },
   })
-  return eventDto(row, attendees, members, v)
+  return eventDto(row, attendees, await namesFor(d, v, members), v)
 }
 
 /** The series instance at `rawStart` (must be a real, not removed, instance). */
@@ -720,7 +765,7 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
     }
     const id = existing?.id ?? (await d.store.overrides(row.id)).find((o) => o.originalStart!.getTime() === inst.start.getTime())!.id
     await d.audit({ type: 'calendar.event_updated', principalId: v.principalId, payload: { id: row.id, occurrence: true, fields: changed } })
-    return eventDto((await d.store.getEvent(id))!, current, members, v)
+    return eventDto((await d.store.getEvent(id))!, current, await namesFor(d, v, members), v)
   }
 
   if (row.recurrenceId !== null && (guests !== undefined || rule !== undefined)) {
@@ -771,7 +816,7 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
   }
   await d.audit({ type: 'calendar.event_updated', principalId: v.principalId, payload: { id: row.id, fields: changed } })
   if (invited !== null) await d.audit({ type: 'calendar.call_guests_invited', principalId: v.principalId, payload: { id: row.id, invited } })
-  return eventDto((await d.store.getEvent(row.id))!, attendees, members, v)
+  return eventDto((await d.store.getEvent(row.id))!, attendees, await namesFor(d, v, members), v)
 }
 
 /**

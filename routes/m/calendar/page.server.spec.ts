@@ -121,7 +121,7 @@ type Loaded = {
   heading: string
   days: string[]
   timeZone: string
-  occurrences: Array<{ title: string }>
+  occurrences: Array<{ title: string; ownerName: string }>
   members: Array<{ id: string; name: string }>
   defaultVisibility: string
   weekNumbers: boolean
@@ -129,7 +129,7 @@ type Loaded = {
   availability: {
     selected: string[]
     days: string[]
-    people: Array<{ memberId: string; blocks: Array<{ kind: string; title: string | null }> }>
+    people: Array<{ memberId: string; name: string; blocks: Array<{ kind: string; title: string | null }> }>
   }
   proposals: Array<{ id: string; title: string }>
   editProposal: string | null
@@ -171,6 +171,15 @@ describe('/m/calendar', () => {
     expect(out.members.map((m) => m.id)).toEqual(['olga', 'adam', 'ben'])
     expect(out.timeZones).toContain('Europe/Berlin')
     expect(out.availability).toEqual({ selected: [], days: [...out.days, '2026-11-21', '2026-11-22'], people: [] })
+  })
+
+  it('privacy mode on: hidden colleagues are not in the picker, no emails, a hidden person reads "Hidden person"', async () => {
+    await createEvent(f.deps, user('ben'), timed('2026-11-18', '12:00', '13:00', { title: 'Bens own' }))
+    f.setPrivacy(true, ['olga'])
+    const out = (await load({ locals: signedIn('ana'), url: at('?date=2026-11-18&with=ben') } as never)) as Loaded
+    expect(out.members).toEqual([{ id: 'olga', name: 'Olga Owner' }])
+    expect(out.occurrences.map((o) => [o.title, o.ownerName])).toEqual([['Busy', 'Hidden person']])
+    expect(out.availability.people.map((p) => [p.memberId, p.name])).toEqual([['ben', 'Hidden person']])
   })
 
   it('shows colleagues’ availability for the picked people — busy, never the title', async () => {

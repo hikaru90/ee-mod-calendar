@@ -165,6 +165,32 @@ export type EeSourceTree = {
 /** One text file from a mirror at a rev (GET /v1/sources/file). */
 export type EeSourceFile = { path: string; size: number; content: string }
 
+/** The files at a rev holding any of the searched texts, with which ones: the core's SourceGrep (appended, coreApi 1.1). */
+export type EeSourceGrep = { files: Array<{ path: string; matches: string[] }> }
+
+/** A git identity for a commit ee makes: the core's GitPerson (appended, coreApi 1.1). */
+export type EeGitPerson = { name: string; email: string }
+
+/** Can ee push to the branch? `denied`: the credential lacks write access. The core's SourceWriteCheck (appended, coreApi 1.1). */
+export type EeSourceWriteCheck = { ok: boolean; message: string | null; denied: boolean }
+
+/**
+ * ee's problem types for a source commit (appended, coreApi 1.1): an `EeFailure` of kind `server`
+ * carries one of these as `type`. stale = the branch moved since the fetch; syntax = a changed file
+ * does not parse; pushDenied = the credential has no write access (read-only deploy key, App without
+ * contents:write); pushRefused = the remote's own rule (a protected branch); pushRejected = not a
+ * fast-forward; pushFailed = anything else; invalid = a malformed change.
+ */
+export const SOURCE_PROBLEM = {
+  stale: 'urn:ee:source_stale',
+  syntax: 'urn:ee:source_syntax',
+  pushDenied: 'urn:ee:push_denied',
+  pushRefused: 'urn:ee:push_refused',
+  pushRejected: 'urn:ee:push_rejected',
+  pushFailed: 'urn:ee:push_failed',
+  invalid: 'urn:ee:source_invalid',
+} as const
+
 export type EeEvent = {
   id: string
   time: string
@@ -306,7 +332,8 @@ export type ModuleEe = {
   catalog(): Promise<EeCatalog>
   sourceContract(i: { name: string; rev: string }): Promise<EeRepoContract>
   sourceTree(i: { name: string; rev: string; depth: number }): Promise<EeSourceTree>
-  sourceFile(i: { name: string; rev: string; path: string }): Promise<EeSourceFile>
+  /** `max`: bytes, up to 524288 (appended, coreApi 1.1); 64 KB when absent. */
+  sourceFile(i: { name: string; rev: string; path: string; max?: number }): Promise<EeSourceFile>
   events(workload: string): Promise<{ workload: string; events: EeEvent[] }>
   logs(workload: string): Promise<{ workload: string; lines: string[] }>
   deploys(workload: string): Promise<{ workload: string; deploys: EeDeploy[] }>
@@ -318,6 +345,27 @@ export type ModuleEe = {
   setSecret(i: { workload: string; name: string; value: string; author: string }): Promise<{ ok: true; reconcileError: string | null }>
   revealSecret(i: { workload: string; name: string; author: string }): Promise<{ value: string }>
   deleteSecret(i: { workload: string; name: string; author: string }): Promise<{ ok: true; reconcileError: string | null }>
+  // ── appended (coreApi 1.1): commit to an app's repo (SEO "Apply") ──
+  /** Exact, case-sensitive search of the mirror at a rev (git grep -F): 1..10 one-line texts, at most 20 files, most matches first. */
+  grepSource(i: { name: string; rev: string; texts: string[] }): Promise<EeSourceGrep>
+  /**
+   * Commit `files` onto `base` in the mirror and push it to `ref`, never forced, with the credential a
+   * fetch uses (deploy key or token). Refusals carry a SOURCE_PROBLEM type.
+   */
+  commitSource(i: {
+    name: string
+    url: string
+    ref: string
+    token?: string
+    deployKeyId?: string
+    base: string
+    files: Array<{ path: string; content: string }>
+    message: string
+    author: EeGitPerson
+    coAuthor?: EeGitPerson
+  }): Promise<{ commit: string }>
+  /** A dry-run push of the mirror's head of `ref` to `ref`. */
+  checkSourceWrite(i: { name: string; url: string; ref: string; token?: string; deployKeyId?: string }): Promise<EeSourceWriteCheck>
 }
 
 /** The ee calls the hostname-target rule makes; a module passes its own (the host's ee, or a test's fake). */

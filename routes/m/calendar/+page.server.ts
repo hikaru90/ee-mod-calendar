@@ -17,6 +17,7 @@ import {
 import { reminderMinutes, setReminderMinutes } from '../../../reminders'
 import {
   canSetWorkDays,
+  colleagueChoices,
   defaultVisibility,
   deleteEvent,
   freeBusy,
@@ -97,7 +98,7 @@ export const load = (async ({ locals, url }) => {
       listConnections(sync, actor.userId),
       openProposals(await liveProposalDeps(), actor),
       listCalendar(d, actor, { from: range.from.toISOString(), to: range.to.toISOString() }),
-      d.members(),
+      colleagueChoices(d, actor.userId),
       defaultVisibility(d, actor),
       showWeekNumbers(d, actor),
       reminderMinutes(d, actor),
@@ -127,9 +128,8 @@ export const load = (async ({ locals, url }) => {
       leftOut: leftOut(occurrences, range.days, days, timeZone),
       timeZone,
       occurrences,
-      members: members
-        .filter((m) => m.id !== actor.userId)
-        .map((m) => ({ id: m.id, name: m.name || m.email })),
+      // The guest / availability picker: colleagues as privacy mode shows them (hidden people left out, no emails).
+      members,
       defaultVisibility: visibility,
       weekNumbers,
       showColleagues: colleagues,

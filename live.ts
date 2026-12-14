@@ -1,6 +1,6 @@
 import type { BookingDeps } from './booking'
 import type { CalendarDeps } from './service'
-import { auditOf, authOf, directoryOf, timeOf } from 'eigen-sdk/official'
+import { auditOf, authOf, directoryOf, privacyOf, timeOf } from 'eigen-sdk/official'
 import { calendarContext } from './context'
 import { calendarDb } from './db'
 import { dbCalendarStore } from './db-store'
@@ -25,6 +25,8 @@ export function calendarDeps(): Promise<CalendarDeps> {
       store: dbCalendarStore(calendarDb(ctx)),
       members: () => directoryOf(ctx).members(),
       roleOf: (userId) => authOf(ctx).roleOf(userId),
+      // Privacy mode: how people read to the viewer (names on events, pickers, availability).
+      privacy: (viewerId) => privacyOf(ctx).forViewer(viewerId),
       audit: ({ type, principalId, payload }) => audit.emit({ type, principalId, payload }),
       calls: liveCalendarCalls(),
       // A member's changes go to their connected Google / Microsoft calendar (K5/K6).

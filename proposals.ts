@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { CalendarError } from './errors'
 import { invitationIcs, replyIcs } from './ics'
 import { extractAppointment } from './mail-extract'
-import { createEvent, deleteEvent, updateEvent, type Actor } from './service'
+import { createEvent, deleteEvent, realNameOf, updateEvent, type Actor } from './service'
 import { localOf, localSpan } from './time'
 
 /**
@@ -331,7 +331,8 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
         mailboxId: ref.mailbox.id,
         to: guests,
         subject: `Invitation: ${e.title}`,
-        text: invitationText(e, e.ownerName),
+        // The guests get the organiser's real name (mail out, never a view: privacy mode does not apply).
+        text: invitationText(e, await realNameOf(d.calendar, e.ownerId)),
         ics: (organizer) =>
           invitationIcs({
             uid: `${e.id}@${domain}`,
