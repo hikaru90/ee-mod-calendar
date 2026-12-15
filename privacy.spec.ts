@@ -94,6 +94,8 @@ describe('privacy mode on', () => {
       book: async () => ({ callId: 'c', invited: 0 }),
       canJoin: async () => true,
       invite: async () => ({ invited: 0 }),
+      reschedule: async () => {},
+      cancel: async () => 'cancelled' as const,
     }
     f.deps.calls = calls
     const slugs = ['slug-of-ben-0123456789', 'slug-of-ana-0123456789']

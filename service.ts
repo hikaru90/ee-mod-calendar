@@ -1,4 +1,4 @@
-import type { CalendarCallsPort } from './event-calls'
+import type { CalendarCallsPort, CallCancelOutcome } from './event-calls'
 import type { CalendarMeetingsHook } from './meetings'
 import type { AttendeeRow, CalendarStore, EventPatch, EventRow } from './store'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ import {
   DEFAULT_WORK_DAYS,
   EVENT_STATUSES,
   LIMITED_TITLE,
+  RESPONSES,
   VISIBILITIES,
   WEEK_VIEWS,
   type AttendeeDto,
@@ -370,6 +371,8 @@ export function eventDto(row: EventRow, guests: readonly AttendeeRow[], names: N
     joinUrl: row.callId === null ? null : callJoinPath(row.callId),
     source: row.source,
     canEdit: v.userId !== null && row.ownerId === v.userId,
+    myResponse:
+      v.userId === null || row.ownerId === v.userId ? null : (guests.find((g) => g.memberId === v.userId)?.rsvp ?? null),
   }
 }
 
@@ -798,11 +801,20 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
       timing.timeZone !== row.timeZone ||
       timing.allDay !== row.allDay)
   const ruleChanged = rule !== undefined && (rule?.text ?? null) !== row.rrule
-  // A call is booked for the event's own slot (Calls has no "move a meeting"): moving it would strand the guests.
-  if (row.callId !== null && (timingMoved || ruleChanged)) {
-    throw invalid(
-      'This event has a call booked for its time. To move it or make it repeat, remove the call first, then add a call again (guests get a new invitation).',
-    )
+  // A call is booked for the event's own slot (wish f44d2867): moving the event moves the call with it
+  // (calls.reschedule; its people and guests are told), and the call moves first — when Calls refuses,
+  // nothing is saved and Calls' reason is the answer. A call has one time: it can't go all-day or repeat.
+  if (row.callId !== null && (ruleChanged || (timingMoved && nextTiming.allDay))) {
+    throw invalid('This event has a call, and a call has one start time: it can’t repeat or last all day. Remove the call first.')
+  }
+  if (row.callId !== null && timingMoved) {
+    if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so the call on this event cannot move with it')
+    await d.calls.reschedule(row.ownerId, row.callId, {
+      startsAt: nextTiming.startsAt,
+      durationMinutes: Math.round((nextTiming.endsAt.getTime() - nextTiming.startsAt.getTime()) / 60_000),
+      timeZone: nextTiming.timeZone,
+    })
+    await d.audit({ type: 'calendar.call_moved', principalId: v.principalId, payload: { id: row.id } })
   }
   if (row.rrule !== null && (timingMoved || ruleChanged)) {
     patch.exdates = []
@@ -857,8 +869,46 @@ export async function deleteEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
     await d.store.deleteEvent(row.id)
     if (series) await d.store.updateEvent(series.id, { exdates: [...series.exdates, row.originalStart!], updatedAt: at })
   } else {
+    // An event with a call (wish 20c4a0ab): the call is called off first, so it leaves upcoming calls.
+    const call = row.callId === null ? null : await cancelCallOf(d, row)
     await d.sync?.deleted(row)
     await d.store.deleteEvent(row.id)
+    if (call !== null) await d.audit({ type: 'calendar.call_cancelled', principalId: v.principalId, payload: { id: row.id, outcome: call } })
   }
   await d.audit({ type: 'calendar.event_deleted', principalId: v.principalId, payload: { id: row.id } })
+}
+
+/**
+ * Call off the call an event carries (calls.cancel, as the event's owner): `cancelled`; `not_theirs`
+ * when it is a colleague's meeting the owner only linked (it stays, only the link goes);
+ * `not_planned` when it already started or ended (nothing left to call off). Any other refusal
+ * (Calls down or switched off) throws, and the caller changes nothing.
+ */
+export async function cancelCallOf(d: CalendarDeps, row: EventRow): Promise<CallCancelOutcome> {
+  if (row.callId === null) throw new Error(`calendar: event ${row.id} has no call to cancel`)
+  if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so the call on this event cannot be called off')
+  return d.calls.cancel(row.ownerId, row.callId)
+}
+
+/**
+ * Answer an event a colleague invited the person to (wish 17cd2907): accepted, tentative (Maybe) or
+ * declined — their own guest row's answer, which the organiser sees per guest. A declined event
+ * stays in their calendar (shown muted) and no longer counts as busy. For a series it answers the
+ * whole series (guests are the series'). Not for the organiser, and not for an appointment found in
+ * mail (that is calendar.accept_proposal / dismiss_proposal, which answers the sender by email).
+ */
+export async function respondToEvent(d: CalendarDeps, actor: Actor, rawId: unknown, raw: unknown): Promise<EventDto> {
+  const v = await viewerOf(d, actor)
+  const response = oneOf(raw, RESPONSES, 'response')
+  const { row, guests } = await visibleRow(d, v, rawId)
+  if (row.ownerId === v.userId) throw invalid('This is your own event: you organise it, so there is nothing to answer.')
+  const mine = guests.find((g) => g.memberId === v.userId)
+  if (!mine) throw new CalendarError('not_found', 'event not found')
+  const at = now(d)
+  const next = guests.map((g) => (g.id === mine.id ? { ...g, rsvp: response, updatedAt: at } : g))
+  if (mine.rsvp !== response) {
+    await d.store.replaceAttendees(seriesKey(row), next)
+    await d.audit({ type: 'calendar.event_responded', principalId: v.principalId, payload: { id: row.id, response } })
+  }
+  return eventDto(row, next, await namesFor(d, v, await membersById(d)), v)
 }

@@ -344,6 +344,7 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
             location: e.location,
             organizer,
             attendees: guests,
+            repeat: e.rrule ? { rrule: e.rrule, timeZone: e.timeZone } : null,
           }),
       })
     }

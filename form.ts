@@ -1,6 +1,6 @@
 import type { ParsedEvent } from './event-parse'
 import type { EventInput } from './service'
-import type { OccurrenceDto, ProposalDto, Visibility } from './types'
+import type { OccurrenceDto, ProposalDto, Rsvp, Visibility } from './types'
 import { CalendarError } from './errors'
 import { formatRrule, parseRrule, WEEKDAYS, type Freq, type Recurrence, type Weekday } from './recurrence'
 import { localSpan, localOf, parseWall } from './time'
@@ -23,9 +23,24 @@ export type RepeatForm = {
   count: number
   /** A rule the dialog doesn't build (e.g. from a synced calendar): kept as it is unless the person picks another. */
   custom: string | null
+  /**
+   * Monthly (wish 0dcca583): on the start's weekday ("the 2nd Tuesday", BYDAY=2TU; a start after
+   * the 28th is "the last Tuesday", -1TU) — the default, so a series stays on working days — or on
+   * the start's day of the month ("day 14", BYMONTHDAY=14).
+   */
+  monthlyBy: 'weekday' | 'day'
 }
 
-export const NO_REPEAT: RepeatForm = { freq: 'none', interval: 1, days: [], end: 'never', until: '', count: 10, custom: null }
+export const NO_REPEAT: RepeatForm = { freq: 'none', interval: 1, days: [], end: 'never', until: '', count: 10, custom: null, monthlyBy: 'weekday' }
+
+/** The nth weekday a day is in its month (`YYYY-MM-DD`): 1..4, or -1 (the last) after the 28th. */
+export function monthlyWeekdayOf(day: string): { nth: number; day: Weekday } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!m) throw new CalendarError('invalid', `not a day: ${JSON.stringify(day)}`)
+  const date = Number(m[3])
+  const weekday = WEEKDAYS[(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, date)).getUTCDay() + 6) % 7]
+  return { nth: date > 28 ? -1 : Math.ceil(date / 7), day: weekday }
+}
 
 export function repeatFromRrule(rrule: string | null): RepeatForm {
   if (!rrule) return { ...NO_REPEAT }
@@ -38,16 +53,23 @@ export function repeatFromRrule(rrule: string | null): RepeatForm {
     until: r.until?.kind === 'day' ? r.until.day : r.until ? r.until.at.toISOString().slice(0, 10) : '',
     count: r.count ?? NO_REPEAT.count,
     custom: null,
+    monthlyBy: r.freq === 'MONTHLY' && r.byNthDay === undefined ? 'day' : 'weekday',
   }
-  const builds = r.byNthDay === undefined && r.byMonthDay === undefined && r.until?.kind !== 'instant'
+  // A monthly rule on a weekday or a (positive) day of the month is the dialog's own; the start day sets which.
+  const builds = (r.byMonthDay === undefined || r.byMonthDay > 0) && r.until?.kind !== 'instant'
   return builds ? form : { ...form, custom: formatRrule(r) }
 }
 
-export function repeatToRrule(form: RepeatForm): string | null {
+/** `startDay` (`YYYY-MM-DD`, the event's first day) anchors a monthly rule: its weekday or its day of the month. */
+export function repeatToRrule(form: RepeatForm, startDay: string): string | null {
   if (form.custom) return form.custom
   if (form.freq === 'none') return null
   const r: Recurrence = { freq: form.freq, interval: form.interval }
   if (form.freq === 'WEEKLY' && form.days.length > 0) r.byDay = WEEKDAYS.filter((d) => form.days.includes(d))
+  if (form.freq === 'MONTHLY') {
+    if (form.monthlyBy === 'weekday') r.byNthDay = monthlyWeekdayOf(startDay)
+    else r.byMonthDay = Number(startDay.slice(8, 10))
+  }
   if (form.end === 'on') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.until)) throw new CalendarError('invalid', 'Say on which day the repeating ends.')
     r.until = { kind: 'day', day: form.until }
@@ -84,6 +106,10 @@ export type EventDraft = {
   guests: string[]
   /** Every guest's name, for the read-only view. */
   guestLabels: string[]
+  /** Each guest's answer, in guestLabels' order (wish 17cd2907: the organiser sees who comes). */
+  guestRsvps: Rsvp[]
+  /** The viewer's own answer when a colleague invited them (Accept / Maybe / Decline); null otherwise. */
+  myResponse: Rsvp | null
   externalGuests: Array<{ email: string; name: string | null }>
   /** An appointment found in mail (K7): Save accepts it (the event + the invitation). */
   proposalId: string | null
@@ -123,6 +149,8 @@ export function newDraft(at: { day: string; time: string | null; timeZone: strin
     repeat: { ...NO_REPEAT },
     guests: [],
     guestLabels: [],
+    guestRsvps: [],
+    myResponse: null,
     externalGuests: [],
     proposalId: null,
     callId: null,
@@ -158,6 +186,8 @@ export function editDraft(occ: OccurrenceDto): EventDraft {
     repeat: repeatFromRrule(e.rrule),
     guests: e.attendees.filter((a) => a.memberId !== null).map((a) => a.memberId!),
     guestLabels: e.attendees.map((a) => a.name),
+    guestRsvps: e.attendees.map((a) => a.rsvp),
+    myResponse: e.myResponse,
     externalGuests: e.attendees.filter((a) => a.email !== null).map((a) => ({ email: a.email!, name: a.name === a.email ? null : a.name })),
     proposalId: null,
     callId: e.callId,
@@ -225,8 +255,9 @@ export function eventFormInput(form: FormData): {
       until: text(form, 'repeatUntil'),
       count: Number(text(form, 'repeatCount') || '0'),
       custom: freq === 'custom' ? text(form, 'repeatCustom') : null,
+      monthlyBy: text(form, 'repeatMonthlyBy') === 'day' ? 'day' : 'weekday',
     }
-    input.rrule = repeatToRrule(repeat)
+    input.rrule = repeatToRrule(repeat, text(form, 'startDay'))
     const emails = all(form, 'guestEmail')
     const names = all(form, 'guestEmailName')
     input.attendees = [

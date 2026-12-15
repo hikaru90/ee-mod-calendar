@@ -369,6 +369,8 @@ describe('calendar.* tools: reminders and calls', () => {
       },
       canJoin: async () => false,
       invite: async () => ({ invited: 0 }),
+      reschedule: async () => {},
+      cancel: async () => 'cancelled' as const,
     }
     expect(tools['calendar.add_call']).toMatchObject({
       auditClass: 'external',
@@ -411,6 +413,8 @@ describe('calendar.create_event with a video call (round 12-10)', () => {
       },
       canJoin: async () => true,
       invite: async () => ({ invited: 0 }),
+      reschedule: async () => {},
+      cancel: async () => 'cancelled' as const,
     }
     const { event } = (await tools['calendar.create_event'].handler(brainFor('ben'), {
       title: 'Kick-off',

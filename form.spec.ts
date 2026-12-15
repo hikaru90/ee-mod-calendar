@@ -9,29 +9,39 @@ const fd = (entries: Array<[string, string]>) => {
   return f
 }
 
-const none: RepeatForm = { freq: 'none', interval: 1, days: [], end: 'never', until: '', count: 10, custom: null }
+const none: RepeatForm = { freq: 'none', interval: 1, days: [], end: 'never', until: '', count: 10, custom: null, monthlyBy: 'weekday' }
+/** A Tuesday, the 2nd of its month. */
+const day = '2026-12-08'
 
 describe('repeat ↔ RRULE', () => {
   it.each([
     [{ ...none }, null],
     [{ ...none, freq: 'DAILY' }, 'FREQ=DAILY'],
     [{ ...none, freq: 'WEEKLY', days: ['MO', 'TH'], interval: 2 }, 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH'],
-    [{ ...none, freq: 'MONTHLY', end: 'after', count: 6 }, 'FREQ=MONTHLY;COUNT=6'],
+    [{ ...none, freq: 'MONTHLY', monthlyBy: 'day', end: 'after', count: 6 }, 'FREQ=MONTHLY;BYMONTHDAY=8;COUNT=6'],
+    [{ ...none, freq: 'MONTHLY', interval: 3 }, 'FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU'],
     [{ ...none, freq: 'YEARLY', end: 'on', until: '2030-12-31' }, 'FREQ=YEARLY;UNTIL=20301231'],
   ] as const)('%j → %s', (form, rrule) => {
-    expect(repeatToRrule(form as RepeatForm)).toBe(rrule)
+    expect(repeatToRrule(form as RepeatForm, day)).toBe(rrule)
     if (rrule) expect(repeatFromRrule(rrule)).toEqual({ ...none, ...form, days: [...form.days] })
   })
 
-  it('a rule the dialog does not build (from a synced calendar) is kept as it is', () => {
-    const form = repeatFromRrule('FREQ=MONTHLY;BYDAY=-1FR')
-    expect(form).toMatchObject({ freq: 'MONTHLY', custom: 'FREQ=MONTHLY;BYDAY=-1FR' })
-    expect(repeatToRrule(form)).toBe('FREQ=MONTHLY;BYDAY=-1FR')
+  it('a new monthly repeat keeps the weekday (wish 0dcca583): every 3 months on the 2nd Tuesday, never a weekend', () => {
+    expect(NO_REPEAT.monthlyBy).toBe('weekday')
+    expect(repeatToRrule({ ...none, freq: 'MONTHLY', interval: 3 }, '2026-12-29')).toBe('FREQ=MONTHLY;INTERVAL=3;BYDAY=-1TU')
+  })
+
+  it('a monthly rule on a weekday or a day of the month is the dialog’s own; others are kept as they are', () => {
+    expect(repeatFromRrule('FREQ=MONTHLY;BYDAY=-1FR')).toMatchObject({ freq: 'MONTHLY', monthlyBy: 'weekday', custom: null })
+    expect(repeatFromRrule('FREQ=MONTHLY')).toMatchObject({ monthlyBy: 'day', custom: null })
+    const last = repeatFromRrule('FREQ=MONTHLY;BYMONTHDAY=-1')
+    expect(last.custom).toBe('FREQ=MONTHLY;BYMONTHDAY=-1')
+    expect(repeatToRrule(last, day)).toBe('FREQ=MONTHLY;BYMONTHDAY=-1')
   })
 
   it('“after 0 times” or “until” without a day is refused, not guessed', () => {
-    expect(() => repeatToRrule({ ...none, freq: 'DAILY', end: 'on', until: '' })).toThrow('day')
-    expect(() => repeatToRrule({ ...none, freq: 'DAILY', end: 'after', count: 0 })).toThrow('times')
+    expect(() => repeatToRrule({ ...none, freq: 'DAILY', end: 'on', until: '' }, day)).toThrow('day')
+    expect(() => repeatToRrule({ ...none, freq: 'DAILY', end: 'after', count: 0 }, day)).toThrow('times')
   })
 })
 
@@ -148,6 +158,7 @@ describe('drafts for the dialog', () => {
         joinUrl: null,
         source: 'local',
         canEdit: true,
+        myResponse: null,
       },
     } satisfies OccurrenceDto
     const d = editDraft(occ)
@@ -164,6 +175,8 @@ describe('drafts for the dialog', () => {
       repeat: { freq: 'WEEKLY', days: ['MO'] },
       guests: ['ben'],
       guestLabels: ['Ben Ode', 'Mara Voss'],
+      guestRsvps: ['needs_action', 'needs_action'],
+      myResponse: null,
       externalGuests: [{ email: 'mara@northwind.example', name: 'Mara Voss' }],
     })
   })

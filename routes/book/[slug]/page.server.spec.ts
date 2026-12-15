@@ -21,6 +21,8 @@ async function setup() {
     book: async (_u, input) => ({ callId: 'call-1', invited: input.guests.length }),
     canJoin: async () => true,
     invite: async (_u, _c, input) => ({ invited: input.guests.length }),
+    reschedule: async () => {},
+    cancel: async () => 'cancelled' as const,
   }
   f.deps.calls = calls
   const d = { calendar: f.deps, bookings: memoryBookingStore(), newSlug: () => SLUG }

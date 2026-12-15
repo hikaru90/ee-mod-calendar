@@ -19,15 +19,17 @@ export const CALENDAR_WRITE_TOOLS = [
   'calendar.create_booking_page',
   'calendar.update_booking_page',
   'calendar.remove_call',
+  'calendar.respond',
 ] as const
 
 /**
  * Saving your own event (new or changed, with or without a call) never waits for approval:
  * the app's Save doesn't, so `ee` and the assistant acting as the person don't either
  * (owner, 2026-12-11). Deleting, accepting/dismissing invitations, booking pages, calls on
- * events and the settings still wait on the approval mode.
+ * events and the settings still wait on the approval mode. Answering an invitation from a colleague
+ * (calendar.respond: Accept / Maybe / Decline) is the person's own answer, like Save: it doesn't wait.
  */
-export const CALENDAR_UNGATED_SAVE_TOOLS = ['calendar.create_event', 'calendar.update_event'] as const
+export const CALENDAR_UNGATED_SAVE_TOOLS = ['calendar.create_event', 'calendar.update_event', 'calendar.respond'] as const
 const CALENDAR_GATED_WRITE_TOOLS = CALENDAR_WRITE_TOOLS.filter(
   (name) => !(CALENDAR_UNGATED_SAVE_TOOLS as readonly string[]).includes(name),
 )

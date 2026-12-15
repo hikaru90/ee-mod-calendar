@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { EventDraft, RepeatForm } from '../form'
   import type { ParsedEvent } from '../event-parse'
-  import { applyParsed } from '../form'
-  import type { MemberOption, Visibility } from '../types'
+  import { applyParsed, monthlyWeekdayOf } from '../form'
+  import type { MemberOption, Response, Rsvp, Visibility } from '../types'
   import { flushSync, untrack } from 'svelte'
   import { AgendaField, agendaInput, deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, GuestPicker, Textarea } from 'eigen-sdk/official/ui'
   import type { AgendaRow, AgentReport } from 'eigen-sdk/official/ui'
@@ -189,6 +189,30 @@
       : `${longDay(start.startDay)}, ${start.startTime} – ${start.endDay === start.startDay ? '' : `${longDay(start.endDay)}, `}${start.endTime}`,
   )
   const selectClass = 'border-input bg-background h-9 w-full rounded-md border px-2 text-sm'
+
+  /** Monthly (wish 0dcca583): "On the 2nd Tuesday" (the default) or "On day 14", from the start day. */
+  const NTH: Record<string, () => string> = { '1': m.calendar_nth_1, '2': m.calendar_nth_2, '3': m.calendar_nth_3, '4': m.calendar_nth_4, '-1': m.calendar_nth_last }
+  const monthlyLabels = $derived.by(() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.startDay)) return null
+    const w = monthlyWeekdayOf(f.startDay)
+    return {
+      weekday: m.calendar_dialog_monthly_on_weekday({ nth: NTH[String(w.nth)](), weekday: WEEKDAY_NAMES[WEEKDAYS.indexOf(w.day)]() }),
+      day: m.calendar_dialog_monthly_on_day({ day: Number(f.startDay.slice(8, 10)) }),
+    }
+  })
+
+  /** A guest's answer as the organiser reads it (wish 17cd2907). */
+  const RSVP_LABEL: Record<Rsvp, () => string> = {
+    needs_action: m.calendar_rsvp_needs_action,
+    accepted: m.calendar_rsvp_accepted,
+    tentative: m.calendar_rsvp_tentative,
+    declined: m.calendar_rsvp_declined,
+  }
+  const RESPOND: Array<{ value: Response; label: () => string }> = [
+    { value: 'accepted', label: m.calendar_respond_accept },
+    { value: 'tentative', label: m.calendar_respond_maybe },
+    { value: 'declined', label: m.calendar_respond_decline },
+  ]
 </script>
 
 <Dialog.Root bind:open>
@@ -226,7 +250,9 @@
         {#if start.guestLabels.length > 0}
           <div>
             <dt class="text-muted-foreground">{m.calendar_dialog_guests()}</dt>
-            <dd>{start.guestLabels.join(', ')}</dd>
+            <dd data-testid="event-guest-answers">
+              {start.guestLabels.map((name, i) => `${name} (${RSVP_LABEL[start.guestRsvps[i]]()})`).join(', ')}
+            </dd>
           </div>
         {/if}
         {#if start.notes}<div>
@@ -238,6 +264,23 @@
             <dd><Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button></dd>
           </div>{/if}
       </dl>
+      {#if start.myResponse !== null}
+        <!-- Wish 17cd2907: a colleague invited you — Accept, Maybe or Decline (calendar.respond). -->
+        <form method="POST" action="?/respond" class="flex flex-wrap items-center gap-2 border-t border-border pt-3" use:enhance={saved} data-testid="event-respond">
+          <input type="hidden" name="eventId" value={start.id} />
+          <span class="text-sm text-muted-foreground">{m.calendar_respond_label()}</span>
+          {#each RESPOND as r (r.value)}
+            <Button
+              type="submit"
+              name="response"
+              value={r.value}
+              size="sm"
+              variant={start.myResponse === r.value ? 'default' : 'outline'}
+              aria-pressed={start.myResponse === r.value}>{r.label()}</Button
+            >
+          {/each}
+        </form>
+      {/if}
       {#if error}<ErrorNotice {error} {agent} attempted="Changing an event in the calendar" />{/if}
     {:else}
       {#if isNew && !fromMail}
@@ -413,6 +456,18 @@
                           ? m.calendar_dialog_unit_months()
                           : m.calendar_dialog_unit_years()}
                   </label>
+                  {#if repeatChoice === 'MONTHLY' && monthlyLabels}
+                    <select
+                      name="repeatMonthlyBy"
+                      aria-label={m.calendar_dialog_monthly_by()}
+                      class="{selectClass} w-auto"
+                      bind:value={repeat.monthlyBy}
+                      data-testid="event-repeat-monthly-by"
+                    >
+                      <option value="weekday">{monthlyLabels.weekday}</option>
+                      <option value="day">{monthlyLabels.day}</option>
+                    </select>
+                  {/if}
                   {#if repeatChoice === 'WEEKLY'}
                     <div class="flex flex-wrap gap-1.5" role="group" aria-label={m.calendar_dialog_on_days()}>
                       {#each WEEKDAYS as day, i (day)}
@@ -561,6 +616,13 @@
                 hint={m.calendar_dialog_guests_hint()}
                 fieldNames={{ member: 'guest', email: 'guestEmail', emailName: 'guestEmailName' }}
               />
+              {#if !isNew && start.guestLabels.length > 0}
+                <!-- Wish 17cd2907: who comes — each guest's answer, for the organiser. -->
+                <div class="text-sm" data-testid="event-guest-answers">
+                  <span class="text-muted-foreground">{m.calendar_dialog_responses()}:</span>
+                  {start.guestLabels.map((name, i) => `${name} (${RSVP_LABEL[start.guestRsvps[i]]()})`).join(', ')}
+                </div>
+              {/if}
             </section>
           {/if}
           <section class="flex flex-col gap-2" data-testid="event-section-when">{@render whenSection()}</section>

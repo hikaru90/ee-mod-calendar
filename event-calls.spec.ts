@@ -6,9 +6,11 @@ import { createEvent, deleteEvent, getEvent, listCalendar, updateEvent } from '.
 import { agent, fixture, timed, user } from './test-fixtures'
 
 /** Calls as the calendar reaches them: books meetings, knows which calls a person is in. */
-function fakeCalls(opts: { refuse?: string } = {}) {
+function fakeCalls(opts: { refuse?: string; refuseMove?: string } = {}) {
   const booked: Array<CallBooking & { userId: string }> = []
   const invites: Array<{ userId: string; callId: string; guests: string[]; timeZone: string }> = []
+  const moved: Array<{ userId: string; callId: string; startsAt: Date; durationMinutes: number; timeZone: string }> = []
+  const cancelled: Array<{ userId: string; callId: string }> = []
   const joinable = new Map<string, Set<string>>([['call-of-ben', new Set(['ben', 'ana'])]])
   const port: CalendarCallsPort = {
     async book(userId, input) {
@@ -26,11 +28,22 @@ function fakeCalls(opts: { refuse?: string } = {}) {
       invites.push({ userId, callId, ...input })
       return { invited: input.guests.length }
     },
+    async reschedule(userId, callId, input) {
+      if (opts.refuseMove) throw new CalendarError('invalid', opts.refuseMove)
+      moved.push({ userId, callId, ...input })
+    },
+    async cancel(userId, callId) {
+      if (opts.refuse) throw new CalendarError('upstream', opts.refuse)
+      // A colleague's meeting, only linked here, is not this person's to call off.
+      if (callId === 'call-of-ben' && userId !== 'ben') return 'not_theirs'
+      cancelled.push({ userId, callId })
+      return 'cancelled'
+    },
   }
-  return { port, booked, invites }
+  return { port, booked, invites, moved, cancelled }
 }
 
-function setup(opts: { refuse?: string } = {}) {
+function setup(opts: { refuse?: string; refuseMove?: string } = {}) {
   const f = fixture()
   const calls = fakeCalls(opts)
   f.deps.calls = calls.port
@@ -107,30 +120,72 @@ describe('a call on an event', () => {
     await expect(addCall(deps, user('ana'), e.id, {})).rejects.toThrow(/Calls/)
   })
 
-  it('Remove call takes it off the event (the meeting itself stays booked)', async () => {
-    const { deps, events } = setup()
+  it('Remove call calls the meeting off (wish 20c4a0ab): it leaves upcoming calls', async () => {
+    const { deps, events, cancelled } = setup()
     const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
     await addCall(deps, user('ana'), e.id, {})
     await expect(removeCall(deps, user('ben'), e.id)).rejects.toMatchObject({ code: 'forbidden' })
     expect(await removeCall(deps, user('ana'), e.id)).toMatchObject({ callId: null, joinUrl: null })
-    expect(events.at(-1)).toEqual({ type: 'calendar.call_removed', principalId: 'ana', payload: { id: e.id } })
+    expect(cancelled).toEqual([{ userId: 'ana', callId: 'call-1' }])
+    expect(events.at(-1)).toEqual({ type: 'calendar.call_removed', principalId: 'ana', payload: { id: e.id, outcome: 'cancelled' } })
     await expect(removeCall(deps, user('ana'), e.id)).rejects.toMatchObject({ code: 'invalid' })
   })
 
-  it('an event with a call keeps its time: moving it asks to remove the call first; other changes are fine', async () => {
+  it('Remove call on a colleague’s meeting only linked takes the link off; the meeting stays', async () => {
+    const { deps, events, cancelled } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00'))
+    await addCall(deps, user('ana'), e.id, { callId: 'call-of-ben' })
+    expect((await removeCall(deps, user('ana'), e.id)).callId).toBeNull()
+    expect(cancelled).toEqual([])
+    expect(events.at(-1)?.payload).toEqual({ id: e.id, outcome: 'not_theirs' })
+  })
+
+  it('when Calls can’t call it off, the event keeps its call', async () => {
     const { deps } = setup()
     const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
     await addCall(deps, user('ana'), e.id, {})
+    deps.calls = { ...deps.calls!, cancel: async () => { throw new CalendarError('upstream', 'Calls: Calls is down.') } }
+    await expect(removeCall(deps, user('ana'), e.id)).rejects.toThrow(/Calls is down/)
+    await expect(deleteEvent(deps, user('ana'), e.id)).rejects.toThrow(/Calls is down/)
+    expect((await getEvent(deps, user('ana'), e.id)).callId).toBe('call-1')
+  })
+
+  it('moving an event moves its call with it (wish f44d2867); other changes leave the call alone', async () => {
+    const { deps, moved, events } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
     const same = { allDay: false, start: '2026-11-16T10:00', end: '2026-11-16T11:00', timeZone: 'Europe/Berlin' }
-    // The dialog always sends the time: unchanged, it saves.
+    // The dialog always sends the time: unchanged, the call is not touched.
     expect((await updateEvent(deps, user('ana'), e.id, { ...same, title: 'Renamed' })).callId).toBe('call-1')
-    await expect(updateEvent(deps, user('ana'), e.id, { ...same, start: '2026-11-16T12:00', end: '2026-11-16T13:00' })).rejects.toMatchObject({
-      code: 'invalid',
-      message: expect.stringMatching(/remove the call/i),
-    })
+    expect(moved).toEqual([])
+    const later = await updateEvent(deps, user('ana'), e.id, { ...same, start: '2026-11-17T12:00', end: '2026-11-17T12:45' })
+    expect(later).toMatchObject({ callId: 'call-1', start: '2026-11-17T11:00:00.000Z' })
+    expect(moved).toEqual([{ userId: 'ana', callId: 'call-1', startsAt: new Date('2026-11-17T11:00:00Z'), durationMinutes: 45, timeZone: 'Europe/Berlin' }])
+    expect(events.map((x) => x.type)).toContain('calendar.call_moved')
+    // A call has one time: no repeating, no all day.
     await expect(updateEvent(deps, user('ana'), e.id, { rrule: 'FREQ=WEEKLY' })).rejects.toMatchObject({ code: 'invalid' })
-    // Deleting the event takes the call link with it.
+    await expect(
+      updateEvent(deps, user('ana'), e.id, { allDay: true, start: '2026-11-17', end: '2026-11-17', timeZone: 'Europe/Berlin' }),
+    ).rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/remove the call/i) })
+  })
+
+  it('when Calls refuses the move, the event is not moved and Calls’ reason is the answer', async () => {
+    const { deps } = setup({ refuseMove: 'Calls: The call has already started.' })
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    await expect(
+      updateEvent(deps, user('ana'), e.id, { allDay: false, start: '2026-11-16T12:00', end: '2026-11-16T13:00', timeZone: 'Europe/Berlin' }),
+    ).rejects.toThrow('Calls: The call has already started.')
+    expect((await getEvent(deps, user('ana'), e.id)).start).toBe('2026-11-16T09:00:00.000Z')
+  })
+
+  it('deleting an event with a call calls the meeting off (wish 20c4a0ab)', async () => {
+    const { deps, cancelled, events } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
     await deleteEvent(deps, user('ana'), e.id)
+    expect(cancelled).toEqual([{ userId: 'ana', callId: 'call-1' }])
+    expect(events.at(-2)).toEqual({ type: 'calendar.call_cancelled', principalId: 'ana', payload: { id: e.id, outcome: 'cancelled' } })
   })
 
   it('a new event with a call: made and booked together, or not at all', async () => {

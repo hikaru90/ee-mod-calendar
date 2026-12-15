@@ -1,3 +1,5 @@
+import { fromAbsolute } from '@internationalized/date'
+
 /**
  * The iCalendar invitation (plan/calendar.md §5, K4): an iMIP REQUEST, and the REPLY to one received
  * (RFC 5545 + RFC 5546 + RFC 6047) for guests outside the company. Times are
@@ -18,6 +20,12 @@ export type InvitationEvent = {
   location: string | null
   organizer: InvitationPerson
   attendees: InvitationPerson[]
+  /**
+   * A series (wish 0dcca583): its RRULE (e.g. `FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU`) and the zone it
+   * repeats in. Then DTSTART/DTEND are wall times with TZID, so "the 2nd Tuesday at 10:00" stays a
+   * Tuesday at 10:00 in every client (a UTC start would repeat by UTC weekday).
+   */
+  repeat?: { rrule: string; timeZone: string } | null
 }
 
 const CRLF = '\r\n'
@@ -26,6 +34,13 @@ const CRLF = '\r\n'
 function utc(d: Date): string {
   if (Number.isNaN(d.getTime())) throw new Error('invitation: not a time')
   return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+}
+
+/** `20261119T150000`: the wall time in a zone (a TZID date-time). */
+function wall(d: Date, timeZone: string): string {
+  const z = fromAbsolute(d.getTime(), timeZone)
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${pad(z.year, 4)}${pad(z.month)}${pad(z.day)}T${pad(z.hour)}${pad(z.minute)}${pad(z.second)}`
 }
 
 /** TEXT value escaping (RFC 5545 §3.3.11). */
@@ -115,8 +130,13 @@ export function invitationIcs(e: InvitationEvent): string {
     'BEGIN:VEVENT',
     `UID:${e.uid}`,
     `DTSTAMP:${utc(e.stamp)}`,
-    `DTSTART:${utc(e.start)}`,
-    `DTEND:${utc(e.end)}`,
+    ...(e.repeat
+      ? [
+          `DTSTART;TZID=${e.repeat.timeZone}:${wall(e.start, e.repeat.timeZone)}`,
+          `DTEND;TZID=${e.repeat.timeZone}:${wall(e.end, e.repeat.timeZone)}`,
+          `RRULE:${e.repeat.rrule}`,
+        ]
+      : [`DTSTART:${utc(e.start)}`, `DTEND:${utc(e.end)}`]),
     'SEQUENCE:0',
     'STATUS:CONFIRMED',
     `SUMMARY:${text(e.summary)}`,

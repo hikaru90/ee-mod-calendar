@@ -79,6 +79,8 @@ describe('reading an invitation (text/calendar)', () => {
     const series = (...more: string[]) => readInvitation(ics(['DTSTART;TZID=Europe/Paris:20261119T150000', 'DURATION:PT1H', ...more]), TZ)!
     expect(series('RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=TH')).toMatchObject({ holdable: true, timeZone: 'Europe/Paris', rrule: expect.stringContaining('FREQ=WEEKLY') })
     expect(series('RRULE:FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=1').holdable).toBe(false)
+    // Wish 0dcca583: a monthly series on a weekday keeps its BYDAY.
+    expect(series('RRULE:FREQ=MONTHLY;INTERVAL=3;BYDAY=3TH')).toMatchObject({ holdable: true, rrule: 'FREQ=MONTHLY;INTERVAL=3;BYDAY=3TH' })
     expect(series('RRULE:FREQ=WEEKLY', 'EXDATE:20261126T140000Z').holdable).toBe(false)
   })
 

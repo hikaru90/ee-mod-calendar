@@ -168,7 +168,14 @@
   const colleague = (o: OccurrenceDto) => o.view !== 'full'
   const shownTitle = (o: OccurrenceDto) =>
     colleague(o) ? m.calendar_views_colleague({ name: o.ownerName, title: o.view === 'busy' ? m.calendar_busy() : o.title }) : o.title
-  const label = (o: OccurrenceDto) => (o.status === 'tentative' ? m.calendar_views_tentative({ title: shownTitle(o) }) : shownTitle(o))
+  /** An invitation the person declined (wish 17cd2907): it stays, muted and struck through. */
+  const declined = (o: OccurrenceDto) => o.event?.myResponse === 'declined'
+  const label = (o: OccurrenceDto) =>
+    declined(o)
+      ? m.calendar_event_declined({ title: shownTitle(o) })
+      : o.status === 'tentative'
+        ? m.calendar_views_tentative({ title: shownTitle(o) })
+        : shownTitle(o)
   /** Only the person's own events and invitations open; a colleague's has nothing more to show. */
   const open = (o: OccurrenceDto) => {
     if (!colleague(o)) onopen(o)
@@ -181,7 +188,9 @@
   const tone = (o: OccurrenceDto) =>
     colleague(o)
       ? 'cursor-default border border-dashed border-border border-l-4 bg-muted/40 text-muted-foreground opacity-80'
-      : o.event?.canEdit === false
+      : declined(o)
+        ? 'border border-dashed border-border bg-background text-muted-foreground line-through opacity-60'
+        : o.event?.canEdit === false
         ? 'border border-primary/40 bg-background text-foreground'
         : 'bg-primary/15 text-foreground hover:bg-primary/25'
   /** The colleague's colour on the left edge (inline: one hue per person). */

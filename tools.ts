@@ -23,6 +23,7 @@ import {
   showColleagues,
   setWorkDays,
   showWeekNumbers,
+  respondToEvent,
   updateEvent,
   weekView,
   workDays,
@@ -31,7 +32,7 @@ import {
   type EventInput,
 } from './service'
 import { createCalendarSyncTools } from './sync/tools'
-import { CALENDAR_LIMITS, REMINDER_CHOICES, VISIBILITIES, WEEK_VIEWS } from './types'
+import { CALENDAR_LIMITS, REMINDER_CHOICES, RESPONSES, VISIBILITIES, WEEK_VIEWS } from './types'
 
 /**
  * calendar.* kernel tools: the agent's view of calendars and its hands in the
@@ -309,6 +310,13 @@ const addCallInput = z
   .strict()
 const eventIdInput = z.object({ id: z.string().min(1) }).strict()
 
+const respondInput = z
+  .object({
+    event_id: z.string().min(1),
+    response: z.enum(RESPONSES).describe('accepted, tentative (maybe) or declined'),
+  })
+  .strict()
+
 type EventFields = Partial<z.infer<typeof eventInput>>
 
 /** Tool fields → the service's EventInput (only what was sent; the service validates). */
@@ -565,7 +573,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.update_event',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Change an event of the person you work for: the whole event or series, or with occurrence_start just that one occurrence of a series. Send only the fields that change (start, end, all_day and time_zone together).',
+        'Change an event of the person you work for: the whole event or series, or with occurrence_start just that one occurrence of a series. Send only the fields that change (start, end, all_day and time_zone together). Moving an event with a video call moves the call with it (its people and guests are told); if Calls refuses, nothing is saved.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: { id?: string }) => `Changed calendar event ${input.id ?? ''}`.trim(),
@@ -589,7 +597,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.delete_event',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Delete an event of the person you work for — the whole event or series, or with occurrence_start one occurrence of a series.',
+        'Delete an event of the person you work for — the whole event or series, or with occurrence_start one occurrence of a series. A video call they set up on it is called off (it leaves upcoming calls; its people are told).',
       auditClass: 'mutate',
       approvalRisk: 'destructive',
       activity: (input: { id?: string }) => `Deleted calendar event ${input.id ?? ''}`.trim(),
@@ -723,7 +731,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.add_call',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Put a video call on an event of the person you work for: books a meeting for the event’s time with its guests (colleagues join from the event; guests outside the company get the call link by email), or links a call they are in (call_id). A booked meeting can get its agenda (itinerary) with it. Join from the event (event.joinUrl) or from its reminder. Timed events that don’t repeat only; while it has a call the event keeps its time.',
+        'Put a video call on an event of the person you work for: books a meeting for the event’s time with its guests (colleagues join from the event; guests outside the company get the call link by email), or links a call they are in (call_id). A booked meeting can get its agenda (itinerary) with it. Join from the event (event.joinUrl) or from its reminder. Timed events that don’t repeat only; moving the event moves the call with it.',
       auditClass: 'external',
       approvalRisk: 'external',
       activity: (input: { id?: string; call_id?: string }) =>
@@ -791,7 +799,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       name: 'calendar.remove_call',
       module: CALENDAR_MODULE_ID,
       summary:
-        'Take the video call off an event of the person you work for. The meeting itself stays booked (calls.end ends it).',
+        'Take the video call off an event of the person you work for. A meeting they set up is called off (it leaves upcoming calls; its people are told); a colleague’s meeting they only linked stays, just the link goes.',
       auditClass: 'mutate',
       approvalRisk: 'internal',
       activity: (input: { id?: string }) =>
@@ -801,6 +809,22 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       handler: async (ctx, input) => ({
         event: await removeCall(await deps(), await actorOf(ctx), eventIdInput.parse(input).id),
       }),
+    },
+    {
+      name: 'calendar.respond',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'Answer an event a colleague invited the person you work for to: accepted, tentative (maybe) or declined. The organiser sees each guest’s answer; a declined event stays in the calendar, muted, and no longer counts as busy. For a repeating event it answers the whole series. Not for appointments found in mail (calendar.accept_proposal / calendar.dismiss_proposal).',
+      auditClass: 'mutate',
+      approvalRisk: 'internal',
+      activity: (input: { event_id?: string; response?: string }) =>
+        `Answered calendar event ${input.event_id ?? ''}: ${input.response ?? ''}`.trim(),
+      inputSchema: respondInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => {
+        const i = respondInput.parse(input)
+        return { event: await respondToEvent(await deps(), await actorOf(ctx), i.event_id, i.response) }
+      },
     },
     ...createCalendarSyncTools({ deps: syncDeps, actorOf }),
   ]

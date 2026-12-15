@@ -20,6 +20,14 @@ const event: InvitationEvent = {
 const unfold = (ics: string) => ics.replace(/\r\n /g, '')
 
 describe('the iMIP invitation (RFC 5545 / 5546 REQUEST)', () => {
+  it('a series carries its RRULE with BYDAY, its times as wall times in its zone (wish 0dcca583)', () => {
+    const lines = unfold(invitationIcs({ ...event, repeat: { rrule: 'FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU', timeZone: 'Europe/Berlin' } })).split('\r\n')
+    expect(lines).toEqual(
+      expect.arrayContaining(['DTSTART;TZID=Europe/Berlin:20261119T150000', 'DTEND;TZID=Europe/Berlin:20261119T153000', 'RRULE:FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU']),
+    )
+    expect(lines.some((l) => l.startsWith('DTSTART:'))).toBe(false)
+  })
+
   it('is a VCALENDAR with METHOD:REQUEST and one VEVENT carrying UID, DTSTAMP, times, ORGANIZER and ATTENDEEs', () => {
     const ics = invitationIcs(event)
     expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true)

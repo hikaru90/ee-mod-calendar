@@ -305,6 +305,34 @@ describe('/m/calendar', () => {
     ).toMatchObject({ status: 404 })
   })
 
+  it('a colleague invited to an event answers it: Accept, Maybe, Decline (wish 17cd2907, calendar.respond)', async () => {
+    const e = await createEvent(f.deps, user('ana'), timed('2026-11-18', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    const respond = (who: string, response: string) =>
+      actions.respond({ locals: signedIn(who), request: post([['eventId', e.id], ['response', response]]) } as never)
+    expect(await respond('ben', 'declined')).toEqual({ action: 'respond', ok: true })
+    const [seen] = await listCalendar(f.deps, user('ben'), NOV)
+    expect(seen.event?.myResponse).toBe('declined')
+    expect(await respond('ana', 'accepted')).toMatchObject({ status: 400, data: { action: 'respond' } })
+  })
+
+  it('a monthly repeat from the dialog keeps the weekday by default (wish 0dcca583), or the day of the month', async () => {
+    const fields: Array<[string, string]> = [
+      ['title', 'Quarterly review'],
+      ['startDay', '2026-11-10'],
+      ['startTime', '10:00'],
+      ['endDay', '2026-11-10'],
+      ['endTime', '11:00'],
+      ['timeZone', 'Europe/Berlin'],
+      ['visibility', 'busy'],
+      ['repeat', 'MONTHLY'],
+      ['repeatInterval', '3'],
+    ]
+    await actions.save({ locals: signedIn('ana'), request: post(fields) } as never)
+    await actions.save({ locals: signedIn('ana'), request: post([...fields, ['repeatMonthlyBy', 'day']]) } as never)
+    const rules = (await listCalendar(f.deps, user('ana'), NOV)).map((o) => o.event?.rrule)
+    expect(rules.sort()).toEqual(['FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU', 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=10'])
+  })
+
   it('week numbers: off by default, turned on and off per person', async () => {
     const weekNumbersOf = async (id: string) =>
       ((await load({ locals: signedIn(id), url: at('') } as never)) as Loaded).weekNumbers
@@ -348,6 +376,8 @@ describe('/m/calendar: reminders and calls (K3)', () => {
       },
       canJoin: async () => false,
       invite: async () => ({ invited: 0 }),
+      reschedule: async () => {},
+      cancel: async () => 'cancelled' as const,
     }
   })
   const save = (extra: Array<[string, string]> = []) =>

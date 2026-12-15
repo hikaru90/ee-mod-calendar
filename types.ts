@@ -25,6 +25,10 @@ export type AttendeeRole = (typeof ATTENDEE_ROLES)[number]
 export const RSVPS = ['needs_action', 'accepted', 'declined', 'tentative'] as const
 export type Rsvp = (typeof RSVPS)[number]
 
+/** What a colleague invited to an event answers (wish 17cd2907, calendar.respond): Accept, Maybe, Decline. */
+export const RESPONSES = ['accepted', 'tentative', 'declined'] as const
+export type Response = (typeof RESPONSES)[number]
+
 /** Where a guest comes from: added here, or read from the owner's connected Google / Microsoft calendar. */
 export const GUEST_ORIGINS = ['local', 'sync'] as const
 export type GuestOrigin = (typeof GUEST_ORIGINS)[number]
@@ -110,6 +114,8 @@ export type EventDto = {
   source: EventSource
   /** Only the owner (or the agent working for them) changes or deletes it. */
   canEdit: boolean
+  /** The viewer's own answer when a colleague invited them (Accept / Maybe / Decline); null for the owner and everyone else. */
+  myResponse: Rsvp | null
 }
 
 /**

@@ -129,15 +129,44 @@ describe('event-dialog.svelte', () => {
   it('a guest sees someone else’s event read only', async () => {
     render(EventDialog, {
       open: true,
-      draft: { ...seriesInstance, inSeries: false, canEdit: false, ownerName: 'Ana Lind', location: 'Room 2', guestLabels: ['Ben Ode', 'Mara Voss'] },
+      draft: {
+        ...seriesInstance,
+        inSeries: false,
+        canEdit: false,
+        ownerName: 'Ana Lind',
+        location: 'Room 2',
+        guestLabels: ['Ben Ode', 'Mara Voss'],
+        guestRsvps: ['tentative', 'needs_action'],
+        myResponse: 'tentative',
+      },
       members,
       timeZones,
     })
     await expect.element(page.getByRole('heading', { name: 'Event' })).toBeInTheDocument()
     await expect.element(page.getByText('On Ana Lind’s calendar — only they change it.')).toBeInTheDocument()
     await expect.element(page.getByTestId('event-readonly')).toHaveTextContent('Room 2')
-    await expect.element(page.getByTestId('event-readonly')).toHaveTextContent('Ben Ode, Mara Voss')
+    await expect.element(page.getByTestId('event-readonly')).toHaveTextContent('Ben Ode (maybe), Mara Voss (no answer yet)')
     expect(page.getByTestId('event-form').query()).toBeNull()
+    // Wish 17cd2907: invited by a colleague — Accept, Maybe, Decline (calendar.respond); the current answer is pressed.
+    await expect.element(page.getByRole('button', { name: 'Maybe' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(page.getByRole('button', { name: 'Accept' })).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(page.getByRole('button', { name: 'Decline' })).toBeInTheDocument()
+  })
+
+  it('monthly: “On the 2nd Tuesday” by default (wish 0dcca583), or “On day 10”', async () => {
+    render(EventDialog, {
+      open: true,
+      draft: newDraft({ day: '2026-11-10', time: '10:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
+      members,
+      timeZones,
+    })
+    await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('MONTHLY')
+    const by = page.getByTestId('event-repeat-monthly-by')
+    await expect.element(by).toHaveValue('weekday')
+    await expect.element(by).toHaveTextContent('On the second Tuesday')
+    expect(posted().input.rrule).toBe('FREQ=MONTHLY;BYDAY=2TU')
+    await by.selectOptions('day')
+    expect(posted().input.rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=10')
   })
 
   it('an appointment from mail: says nothing is added yet, posts the proposal, keeps the people from the mail as guests', async () => {

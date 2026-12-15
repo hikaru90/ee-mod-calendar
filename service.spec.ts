@@ -6,6 +6,7 @@ import {
   freeBusy,
   getEvent,
   listCalendar,
+  respondToEvent,
   setDefaultVisibility,
   setShowColleagues,
   setShowWeekNumbers,
@@ -419,5 +420,38 @@ describe('the work week', () => {
     await expect(setWorkDays(deps, user('ana'), ['MO'])).rejects.toMatchObject({ code: 'forbidden' })
     await expect(setWorkDays(deps, user('adam'), [])).rejects.toMatchObject({ code: 'invalid' })
     await expect(setWorkDays(deps, user('adam'), ['XX'])).rejects.toMatchObject({ code: 'invalid' })
+  })
+})
+
+describe('answering an event a colleague invited you to (wish 17cd2907, calendar.respond)', () => {
+  it('a guest accepts, says maybe or declines; the organiser sees each guest’s answer', async () => {
+    const { deps, events } = fixture()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    expect((await getEvent(deps, user('ben'), e.id)).myResponse).toBe('needs_action')
+    expect((await getEvent(deps, user('ana'), e.id)).myResponse).toBeNull()
+    expect((await respondToEvent(deps, user('ben'), e.id, 'tentative')).myResponse).toBe('tentative')
+    expect(events.at(-1)).toEqual({ type: 'calendar.event_responded', principalId: 'ben', payload: { id: e.id, response: 'tentative' } })
+    await respondToEvent(deps, user('ben'), e.id, 'accepted')
+    expect((await getEvent(deps, user('ana'), e.id)).attendees).toEqual([expect.objectContaining({ memberId: 'ben', rsvp: 'accepted' })])
+  })
+
+  it('a declined event stays in the guest’s calendar but no longer counts as busy', async () => {
+    const { deps } = fixture()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await respondToEvent(deps, user('ben'), e.id, 'declined')
+    const range = { from: '2026-11-16T00:00:00Z', to: '2026-11-17T00:00:00Z' }
+    const mine = await listCalendar(deps, user('ben'), range)
+    expect(mine.find((o) => o.event?.id === e.id)?.event?.myResponse).toBe('declined')
+    const [ben] = await freeBusy(deps, user('ana'), { ...range, memberIds: ['ben'] })
+    expect(ben.blocks).toEqual([])
+  })
+
+  it('only an invited colleague answers, with one of the three answers', async () => {
+    const { deps } = fixture()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
+    await expect(respondToEvent(deps, user('ana'), e.id, 'accepted')).rejects.toMatchObject({ code: 'invalid' })
+    await expect(respondToEvent(deps, user('adam'), e.id, 'accepted')).rejects.toMatchObject({ code: 'not_found' })
+    await expect(respondToEvent(deps, user('ben'), e.id, 'needs_action')).rejects.toMatchObject({ code: 'invalid' })
+    await expect(respondToEvent(deps, agent, e.id, 'accepted')).rejects.toMatchObject({ code: 'not_found' })
   })
 })

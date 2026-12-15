@@ -219,7 +219,7 @@ export const actions = {
         await asPerson(actor, 'calendar.create_event', { ...fields, ...(withCall ? { with_call: true, ...callAgenda } : {}) })
         return { action: 'save' as const, ok: true }
       }
-      // "Video call in our workspace" unticked: the call comes off first (while it has one the event keeps its time).
+      // "Video call in our workspace" unticked: the call comes off first (a meeting the person set up is called off).
       if (hadCall && !withCall) await asPerson(actor, 'calendar.remove_call', { id })
       await asPerson(actor, 'calendar.update_event', {
         id,
@@ -244,6 +244,18 @@ export const actions = {
         occurrenceStart ? { occurrenceStart } : {},
       )
       return { action: 'delete' as const, ok: true }
+    })
+  },
+  /**
+   * Accept / Maybe / Decline on an event a colleague invited the person to (wish 17cd2907):
+   * calendar.respond as the person, the same registry tool `ee` and the agent use.
+   */
+  respond: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction('respond', 'Answering an event a colleague invited you to', async () => {
+      await asPerson(actor, 'calendar.respond', { event_id: text(form, 'eventId'), response: text(form, 'response') })
+      return { action: 'respond' as const, ok: true }
     })
   },
   /** An appointment from mail as found: the event + the invitation. */

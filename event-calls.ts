@@ -1,7 +1,7 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
 import { CalendarError } from './errors'
-import { assertOwner, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
+import { assertOwner, cancelCallOf, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 import { localOf } from './time'
 
 /**
@@ -15,7 +15,8 @@ import { localOf } from './time'
  * Calls is another module: the calendar reaches it through this port, wired
  * outside modules/ (src/lib/server/calendar/calls-port.ts), never by import.
  * Only timed events that don't repeat carry a call (a booked meeting has one
- * slot); while it has one, the event keeps its time (calendar service).
+ * slot). Moving the event moves its call (calls.reschedule, wish f44d2867); deleting the event or
+ * removing the call calls a meeting the person set up off (calls.cancel, wish 20c4a0ab).
  */
 
 export type CallBooking = {
@@ -44,7 +45,18 @@ export type CalendarCallsPort = {
   canJoin(userId: string, callId: string): Promise<boolean>
   /** Invite more people outside the company to a meeting this person set up: each gets the call link by email. */
   invite(userId: string, callId: string, input: { guests: string[]; timeZone: string }): Promise<{ invited: number }>
+  /** Move a meeting this person set up to the event's new slot (calls.reschedule). A refusal is a CalendarError with Calls' reason. */
+  reschedule(userId: string, callId: string, input: { startsAt: Date; durationMinutes: number; timeZone: string }): Promise<void>
+  /**
+   * Call off a planned meeting this person set up (calls.cancel). A colleague's meeting they only
+   * linked (Calls: forbidden) is `not_theirs`, one that started or ended (Calls: conflict)
+   * `not_planned`; any other refusal is a CalendarError with Calls' reason.
+   */
+  cancel(userId: string, callId: string): Promise<CallCancelOutcome>
 }
+
+/** What calling off an event's call came to (see CalendarCallsPort.cancel). */
+export type CallCancelOutcome = 'cancelled' | 'not_theirs' | 'not_planned'
 
 const invalid = (message: string) => new CalendarError('invalid', message)
 
@@ -118,15 +130,20 @@ export async function addCall(
   return eventDto({ ...row, callId, updatedAt: at }, guests, await namesFor(d, v, await membersById(d)), v)
 }
 
-/** Take the call off the person's own event. The meeting itself stays booked (calls.end ends it). */
+/**
+ * Take the call off the person's own event (wish 20c4a0ab): a meeting they set up is called off
+ * first (calls.cancel — it leaves upcoming calls, its people are told); a colleague's meeting they
+ * only linked stays, just the link goes. When Calls refuses otherwise, the event keeps its call.
+ */
 export async function removeCall(d: CalendarDeps, actor: Actor, rawId: unknown): Promise<EventDto> {
   const v = await viewerOf(d, actor)
   const { row, guests } = await visibleRow(d, v, rawId)
   assertOwner(v, row)
   if (row.callId === null) throw invalid('This event has no call.')
+  const outcome = await cancelCallOf(d, row)
   const at = d.now ? d.now() : new Date()
   await d.store.updateEvent(row.id, { callId: null, updatedAt: at })
-  await d.audit({ type: 'calendar.call_removed', principalId: v.principalId, payload: { id: row.id } })
+  await d.audit({ type: 'calendar.call_removed', principalId: v.principalId, payload: { id: row.id, outcome } })
   return eventDto({ ...row, callId: null, updatedAt: at }, guests, await namesFor(d, v, await membersById(d)), v)
 }
 

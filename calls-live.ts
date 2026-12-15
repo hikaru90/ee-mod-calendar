@@ -40,6 +40,17 @@ export function liveCalendarCalls(): CalendarCallsPort {
       if (out.ok) return { invited: out.invited }
       throw refusal(out)
     },
+    async reschedule(userId, callId, input) {
+      const out = await (await scheduler()).reschedule(userId, callId, input)
+      if (!out.ok) throw refusal(out)
+    },
+    async cancel(userId, callId) {
+      const out = await (await scheduler()).cancel(userId, callId)
+      if (out.ok) return 'cancelled'
+      if (out.code === 'forbidden') return 'not_theirs'
+      if (out.code === 'conflict') return 'not_planned'
+      throw refusal(out)
+    },
     async canJoin(userId, callId) {
       return (await scheduler()).canJoin(userId, callId)
     },
