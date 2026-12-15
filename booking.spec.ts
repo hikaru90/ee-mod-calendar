@@ -23,6 +23,10 @@ function setup(opts: { refuse?: string } = {}) {
     async invite(_u, _c, input) {
       return { invited: input.guests.length }
     },
+    async reschedule() {},
+    async cancel() {
+      return 'cancelled'
+    },
   }
   f.deps.calls = calls
   const bookings = memoryBookingStore()
