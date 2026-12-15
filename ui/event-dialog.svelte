@@ -8,7 +8,7 @@
   import type { AgendaRow, AgentReport } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { WEEKDAYS, type Weekday } from '../recurrence'
-  import { CALENDAR_LIMITS, VISIBILITIES, VISIBILITY_COPY } from '../types'
+  import { callAgendaPath, CALENDAR_LIMITS, VISIBILITIES, VISIBILITY_COPY } from '../types'
   import { longDay, WEEKDAY_MIN, WEEKDAY_NAMES } from './layout'
 
   /**
@@ -261,7 +261,12 @@
           </div>{/if}
         {#if start.joinUrl}<div>
             <dt class="text-muted-foreground">{m.calendar_call_label()}</dt>
-            <dd><Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button></dd>
+            <dd class="flex flex-wrap items-center gap-2">
+              <Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button>
+              {#if start.callId}<Button href={callAgendaPath(start.callId)} size="sm" variant="outline" data-testid="event-call-agenda-link"
+                  >{m.calendar_call_set_agenda()}</Button
+                >{/if}
+            </dd>
           </div>{/if}
       </dl>
       {#if start.myResponse !== null}
@@ -550,6 +555,9 @@
                 {#if withCall && start.joinUrl}
                   <div class="flex flex-wrap items-center gap-2 pl-6">
                     <Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button>
+                    {#if start.callId}<Button href={callAgendaPath(start.callId)} size="sm" variant="outline" data-testid="event-call-agenda-link"
+                        >{m.calendar_call_set_agenda()}</Button
+                      >{/if}
                   </div>
                   <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_keeps_time()}</p>
                 {:else if withCall}

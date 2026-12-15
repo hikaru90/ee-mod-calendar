@@ -65,6 +65,9 @@ export const DEFAULT_WORK_DAYS: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'F
 /** Where a call on an event is joined (the Calls screen; it opens another provider's link itself). */
 export const callJoinPath = (callId: string): string => `/calls/${encodeURIComponent(callId)}`
 
+/** Where the event's meeting gets its agenda ahead of time (Calls' /calls opens its agenda editor). */
+export const callAgendaPath = (callId: string): string => `/calls?agenda=${encodeURIComponent(callId)}`
+
 /** What a colleague sees instead of the title. */
 export const LIMITED_TITLE = { busy: 'Busy', private: 'Out of office' } as const satisfies Record<Exclude<Visibility, 'company'>, string>
 
