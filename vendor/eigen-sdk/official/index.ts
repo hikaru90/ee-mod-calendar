@@ -100,3 +100,5 @@ export type { DriveActor, DriveErrorCode, DriveFilesPort, DriveGrantEntry, Drive
 export * from './random-uuid'
 // ── CRM groundwork (appended): the interaction ledger (ctx.interactions; plan/phase-crm.md §3.1) ──
 export * from './interactions'
+// ── calls on the SDK (appended, coreApi 1.7.0): bell notices from a module (ctx.notifications) ──
+export * from './notifications'

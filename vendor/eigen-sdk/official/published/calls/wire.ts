@@ -106,7 +106,8 @@ export type CallDto = {
   title: string
   startedBy: string
   startedByName: string
-  state: 'scheduled' | 'ringing' | 'active' | 'ended' | 'missed' | 'declined'
+  /** cancelled: a planned meeting its organiser called off (calls.cancel). */
+  state: 'scheduled' | 'ringing' | 'active' | 'ended' | 'missed' | 'declined' | 'cancelled'
   startedAt: string
   /** When someone other than the caller first joined (the call's duration starts here). */
   answeredAt: string | null
