@@ -55,6 +55,8 @@ export type ScheduleResult = {
   invitations: GuestInvitation[]
   /** Company email is set up; false → nothing was emailed, the links are there to copy. */
   mailConfigured: boolean
+  /** Which way the invitations went (wish 69d2a3f1): the host's own mailbox (in their Sent), company mail, or none. */
+  sentFrom: 'mailbox' | 'company' | null
   /**
    * Wish 1f63200c: the call in its host's calendar — placed, Calendar not running here (`off`),
    * or the calendar refused (the call stands; the sentence says why it is not in the calendar).

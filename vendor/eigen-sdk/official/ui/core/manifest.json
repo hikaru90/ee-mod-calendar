@@ -1,11 +1,11 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "b9bea726ce077eb2cb22b5de08a14f65993f5cbb",
+  "commit": "3685629899f793879ba753bde11d1c9bc9fb1205",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
       "source": "contracts/official-module.ts",
-      "sha256": "30385467d5da0d1444c8ce07ea0656ee5cf6f3e0b8aba55c1f618d55193e0252"
+      "sha256": "be28ec5c62f40a2615d24904a5530133cdffe8e084f7ce20076d0f3fe72ec1ec"
     },
     {
       "path": "official/ui/core/src/lib/access/capabilities.ts",
@@ -635,7 +635,7 @@
     {
       "path": "official/ui/core/src/lib/module-host/island-host-api.ts",
       "source": "src/lib/module-host/island-host-api.ts",
-      "sha256": "e52f9ce7aaf6c039d59d4138e92dd02454e7f55b89dae59a29ce24faec6c6ddd"
+      "sha256": "1c575d06dacaa443e90f5e0ee4bb9787345accb3f254e639265732bc1e33631b"
     },
     {
       "path": "official/ui/core/src/lib/module-host/island-mount.ts",
@@ -670,7 +670,7 @@
     {
       "path": "official/ui/core/src/lib/module-kit/shims/forms.ts",
       "source": "src/lib/module-kit/shims/forms.ts",
-      "sha256": "c355425900d8f51bdcc30c0db26568cf6440b2863560f0053b3f69aaf1c235b9"
+      "sha256": "121aa5021fd0ce478233b3e64274009467d8cc66fa7ad18e9ad841e083019bdc"
     },
     {
       "path": "official/ui/core/src/lib/module-kit/shims/island.svelte.ts",
