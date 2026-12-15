@@ -1,4 +1,5 @@
-import type { EventRow } from '../store'
+import type { AttendeeRow, EventRow } from '../store'
+import type { AttendeeRole, Rsvp } from '../types'
 import type { SyncProvider } from './oauth'
 
 /**
@@ -19,12 +20,21 @@ export type ConnectionRow = {
   status: 'active' | 'error'
   lastSyncAt: Date | null
   lastError: string | null
+  /**
+   * The one full read that fills in guests and organisers of events synced before Calendar read
+   * them (module migration 0001): `pending` = start it on the next pass, `reading` = under way
+   * (every pulled copy is applied, also one whose etag is held), null = done or never needed.
+   */
+  guestsResync: 'pending' | 'reading' | null
   createdAt: Date
   updatedAt: Date
 }
 
 export type ConnectionPatch = Partial<
-  Pick<ConnectionRow, 'accountEmail' | 'refreshTokenSealed' | 'accessTokenSealed' | 'accessExpiresAt' | 'syncCursor' | 'status' | 'lastSyncAt' | 'lastError'>
+  Pick<
+    ConnectionRow,
+    'accountEmail' | 'refreshTokenSealed' | 'accessTokenSealed' | 'accessExpiresAt' | 'syncCursor' | 'status' | 'lastSyncAt' | 'lastError' | 'guestsResync'
+  >
 > & { updatedAt: Date }
 
 export type OAuthStateRow = { state: string; memberId: string; provider: SyncProvider; codeVerifier: string; expiresAt: Date }
@@ -51,8 +61,39 @@ export type SyncFields = {
 export type SyncedEventRow = EventRow & Partial<SyncFields>
 
 export type SyncEventPatch = Partial<
-  Pick<EventRow, 'title' | 'notes' | 'startsAt' | 'endsAt' | 'timeZone' | 'allDay' | 'location' | 'visibility' | 'status' | 'etag'> & SyncFields
+  Pick<
+    EventRow,
+    'title' | 'notes' | 'startsAt' | 'endsAt' | 'timeZone' | 'allDay' | 'location' | 'visibility' | 'status' | 'etag' | 'syncOrganizer' | 'syncIcalUid' | 'syncOwnerRsvp'
+  > &
+    SyncFields
 > & { updatedAt?: Date }
+
+/** A guest as the provider lists them (an address outside the owner, lower case): stored as a guest of origin `sync`. */
+export type PulledGuest = { email: string; name: string | null; role: AttendeeRole; rsvp: Rsvp }
+
+/**
+ * The pulled guests an event keeps (pure; both stores): the provider's list without the addresses
+ * the owner added here themselves (their own guest row stays as it is), each address once.
+ */
+export function pulledGuestsToKeep(current: readonly Pick<AttendeeRow, 'email' | 'origin'>[], guests: readonly PulledGuest[]): PulledGuest[] {
+  const local = new Set(current.filter((g) => g.origin === 'local' && g.email !== null).map((g) => g.email!))
+  const seen = new Set<string>()
+  const out: PulledGuest[] = []
+  for (const g of guests) {
+    if (local.has(g.email) || seen.has(g.email)) continue
+    seen.add(g.email)
+    out.push(g)
+  }
+  return out
+}
+
+/** Whether an event's stored pulled guests are already these (address, name, role, answer; any order). */
+export function samePulledGuests(stored: readonly Pick<AttendeeRow, 'email' | 'name' | 'role' | 'rsvp' | 'origin'>[], next: readonly PulledGuest[]): boolean {
+  const key = (g: { email: string | null; name: string | null; role: string; rsvp: string }) => JSON.stringify([g.email, g.name, g.role, g.rsvp])
+  const a = stored.filter((g) => g.origin === 'sync').map(key).sort()
+  const b = next.map(key).sort()
+  return a.length === b.length && a.every((k, i) => k === b[i])
+}
 
 export type SyncStore = {
   connectionsOf(memberId: string): Promise<ConnectionRow[]>
@@ -76,19 +117,35 @@ export type SyncStore = {
   pendingFor(connectionId: string, eventId: string): Promise<OutboxRow[]>
   eventBySync(connectionId: string, externalId: string): Promise<SyncedEventRow | null>
   getEvent(id: string): Promise<SyncedEventRow | null>
-  insertEvent(row: SyncedEventRow): Promise<void>
+  /** A pulled event with its pulled guests (origin `sync`), together. */
+  insertEvent(row: SyncedEventRow, guests: readonly PulledGuest[]): Promise<void>
   updateEvent(id: string, patch: SyncEventPatch): Promise<void>
+  /**
+   * Replaces the event's pulled guests with the provider's list (pulledGuestsToKeep: the guests the
+   * owner added here stay as they are); false when they were these already (nothing written).
+   */
+  replacePulledGuests(eventId: string, guests: readonly PulledGuest[]): Promise<boolean>
   deleteEvent(id: string): Promise<void>
 }
 
-/** In-memory SyncStore for unit tests (events shared with nothing else). */
-export function memorySyncStore(): SyncStore & { events: Map<string, SyncedEventRow>; connections: Map<string, ConnectionRow>; queue: OutboxRow[] } {
+/** In-memory SyncStore for unit tests (events and their guests shared with nothing else). */
+export function memorySyncStore(): SyncStore & {
+  events: Map<string, SyncedEventRow>
+  guests: AttendeeRow[]
+  connections: Map<string, ConnectionRow>
+  queue: OutboxRow[]
+} {
   const events = new Map<string, SyncedEventRow>()
+  const guests: AttendeeRow[] = []
+  let guestIds = 0
+  const pulledRows = (eventId: string, list: readonly PulledGuest[]): AttendeeRow[] =>
+    list.map((g) => ({ id: `guest-${++guestIds}`, eventId, memberId: null, ...g, origin: 'sync', createdAt: new Date(0), updatedAt: new Date(0) }))
   const connections = new Map<string, ConnectionRow>()
   const states = new Map<string, OAuthStateRow>()
   let queue: OutboxRow[] = []
   return {
     events,
+    guests,
     connections,
     get queue() {
       return queue
@@ -154,8 +211,18 @@ export function memorySyncStore(): SyncStore & { events: Map<string, SyncedEvent
     async getEvent(id) {
       return events.get(id) ?? null
     },
-    async insertEvent(row) {
+    async insertEvent(row, pulled) {
       events.set(row.id, row)
+      guests.push(...pulledRows(row.id, pulledGuestsToKeep([], pulled)))
+    },
+    async replacePulledGuests(eventId, pulled) {
+      if (!events.has(eventId)) throw new Error(`calendar event ${eventId} not found`)
+      const current = guests.filter((g) => g.eventId === eventId)
+      const next = pulledGuestsToKeep(current, pulled)
+      if (samePulledGuests(current, next)) return false
+      for (let i = guests.length - 1; i >= 0; i--) if (guests[i]!.eventId === eventId && guests[i]!.origin === 'sync') guests.splice(i, 1)
+      guests.push(...pulledRows(eventId, next))
+      return true
     },
     async updateEvent(id, patch) {
       const e = events.get(id)
@@ -164,6 +231,7 @@ export function memorySyncStore(): SyncStore & { events: Map<string, SyncedEvent
     },
     async deleteEvent(id) {
       events.delete(id)
+      for (let i = guests.length - 1; i >= 0; i--) if (guests[i]!.eventId === id) guests.splice(i, 1)
     },
   }
 }

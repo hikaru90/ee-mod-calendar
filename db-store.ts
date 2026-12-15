@@ -1,6 +1,6 @@
 import type { AttendeeRow, CalendarStore, EventRow } from './store'
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
-import { calendarAttendees, calendarEvents, calendarPreferences, calendarCompanySettings, calendarRemindersSent } from './schema'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { calendarAttendees, calendarEvents, calendarPasses, calendarPreferences, calendarCompanySettings, calendarRemindersSent } from './schema'
 import type { CalendarDb } from './db'
 
 /** CalendarStore over Postgres (migration 0138; in mod_calendar, on the module's own connection). */
@@ -74,6 +74,36 @@ export function dbCalendarStore(db: CalendarDb): CalendarStore {
         .orderBy(asc(calendarEvents.id))
         .limit(limit)
       return rows.map(toRow)
+    },
+    async scanSeries(endingAfter, afterId, limit) {
+      const rows = await db
+        .select()
+        .from(calendarEvents)
+        .where(
+          and(
+            isNull(calendarEvents.recurrenceId),
+            isNotNull(calendarEvents.rrule),
+            or(isNull(calendarEvents.recurrenceEndsAt), gt(calendarEvents.recurrenceEndsAt, endingAfter)),
+            afterId === null ? undefined : gt(calendarEvents.id, afterId),
+          ),
+        )
+        .orderBy(asc(calendarEvents.id))
+        .limit(limit)
+      return rows.map(toRow)
+    },
+    async claimPass(name, at, every) {
+      // One statement: the row is made, or taken over when its last run is old enough; a concurrent
+      // claim waits on the row lock and then finds it recent.
+      const claimed = await db
+        .insert(calendarPasses)
+        .values({ name, ranAt: at })
+        .onConflictDoUpdate({
+          target: calendarPasses.name,
+          set: { ranAt: at },
+          setWhere: lte(calendarPasses.ranAt, new Date(at.getTime() - every)),
+        })
+        .returning({ name: calendarPasses.name })
+      return claimed.length > 0
     },
     async inRange(memberIds, from, to) {
       if (memberIds.length === 0) return []

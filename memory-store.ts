@@ -17,6 +17,7 @@ export function memoryCalendarStore(): CalendarStore & {
   let workDays: Weekday[] | null = null
   const reminderLeads = new Map<string, number | null>()
   const claimed = new Map<string, ReminderKey>()
+  const passes = new Map<string, Date>()
   const claimKey = (k: ReminderKey) => `${k.eventId}|${k.occurrenceStart.getTime()}|${k.memberId}`
   const copy = (r: EventRow): EventRow => ({ ...r, exdates: r.exdates.map((d) => new Date(d)) })
   const t = (d: Date) => d.getTime()
@@ -72,6 +73,25 @@ export function memoryCalendarStore(): CalendarStore & {
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .slice(0, limit)
         .map(copy)
+    },
+    async scanSeries(endingAfter, afterId, limit) {
+      return [...events.values()]
+        .filter(
+          (e) =>
+            e.recurrenceId === null &&
+            e.rrule !== null &&
+            (e.recurrenceEndsAt === null || t(e.recurrenceEndsAt) > t(endingAfter)) &&
+            (afterId === null || e.id > afterId),
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .slice(0, limit)
+        .map(copy)
+    },
+    async claimPass(name, at, every) {
+      const last = passes.get(name)
+      if (last !== undefined && t(at) - t(last) < every) return false
+      passes.set(name, new Date(at))
+      return true
     },
     async inRange(memberIds, from, to) {
       const ids = new Set(memberIds)

@@ -640,6 +640,13 @@ function parseFields(input: EventInput): Fields {
 /** The changed-field names an audit event carries, in a fixed order. */
 const FIELD_ORDER = ['title', 'notes', 'location', 'time', 'visibility', 'status', 'rrule', 'attendees', 'callId'] as const
 
+/**
+ * Whether Calendar may mail this guest (an invitation, a call link): someone outside the company
+ * added here. A guest read from the owner's connected Google / Microsoft calendar never is: the
+ * provider invited them, and a change made here never mails them again.
+ */
+export const mailable = (g: AttendeeRow): boolean => g.email !== null && g.origin === 'local'
+
 function guestRows(d: CalendarDeps, eventId: string, guests: GuestInput[], at: Date, previous: readonly AttendeeRow[] = []): AttendeeRow[] {
   return guests.map((g) => {
     const before = previous.find((p) => (g.memberId !== null ? p.memberId === g.memberId : p.email === g.email))
@@ -651,6 +658,8 @@ function guestRows(d: CalendarDeps, eventId: string, guests: GuestInput[], at: D
       name: g.name,
       role: g.role,
       rsvp: before?.rsvp ?? 'needs_action',
+      // A guest read from the owner's connected calendar stays one (Calendar never mails them).
+      origin: before?.origin ?? 'local',
       createdAt: before?.createdAt ?? at,
       updatedAt: at,
     }
@@ -807,9 +816,10 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
     attendees = guestRows(d, row.id, guests, at, current)
     await d.store.replaceAttendees(row.id, attendees)
     // An event with a call: people outside the company added as guests get the call link by email
-    // (Contribute e252d43d). When Calls refuses, the guest list is put back as it was.
+    // (Contribute e252d43d). When Calls refuses, the guest list is put back as it was. A guest read
+    // from the connected calendar is never one of them (mailable: the provider invited them).
     const had = new Set(current.filter((g) => g.email !== null).map((g) => g.email!))
-    const newcomers = attendees.filter((g) => g.email !== null && !had.has(g.email)).map((g) => g.email!)
+    const newcomers = attendees.filter((g) => mailable(g) && !had.has(g.email!)).map((g) => g.email!)
     if (row.callId !== null && newcomers.length > 0) {
       if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so new guests cannot get the call link')
       try {

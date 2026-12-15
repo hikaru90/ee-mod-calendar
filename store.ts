@@ -1,5 +1,5 @@
 import type { Weekday } from './recurrence'
-import type { AttendeeRole, EventSource, EventStatus, Rsvp, Visibility } from './types'
+import type { AttendeeRole, EventSource, EventStatus, GuestOrigin, Rsvp, Visibility } from './types'
 
 /** A stored event: a single event, a series (rrule set) or a changed instance of a series (recurrenceId set). */
 export type EventRow = {
@@ -32,9 +32,22 @@ export type EventRow = {
   syncExternalId?: string | null
   syncEtag?: string | null
   syncRemoteUpdatedAt?: Date | null
+  /**
+   * The meeting as its provider names it (migration 0001; events read from Google / Microsoft
+   * only, null otherwise): the organiser's address when someone other than the owner organised it
+   * (null: the owner did), its iCalendar UID (with `#<instance start>` for one instance of a Google
+   * series, whose instances share one UID), and the owner's own answer (null: they organise it).
+   */
+  syncOrganizer?: string | null
+  syncIcalUid?: string | null
+  syncOwnerRsvp?: Rsvp | null
 }
 
-/** A guest: a member (memberId) or someone outside the company (email, lower case). Guests of a series are the guests of all its instances. */
+/**
+ * A guest: a member (memberId) or someone outside the company (email, lower case). Guests of a series
+ * are the guests of all its instances. `origin` `sync`: read from the owner's connected Google /
+ * Microsoft calendar (the provider invited them; Calendar never mails them), `local`: added here.
+ */
 export type AttendeeRow = {
   id: string
   eventId: string
@@ -43,6 +56,7 @@ export type AttendeeRow = {
   name: string | null
   role: AttendeeRole
   rsvp: Rsvp
+  origin: GuestOrigin
   createdAt: Date
   updatedAt: Date
 }
@@ -88,6 +102,17 @@ export type CalendarStore = {
    * only that member's own (the interaction ledger's backfill pages through them).
    */
   scanEvents(ownerId: string | null, afterId: string | null, limit: number): Promise<EventRow[]>
+  /**
+   * Series (no single events, no changed instances) by id after `afterId`, at most `limit`, that
+   * have not ended by `endingAfter` (no end, or their last instance ends after it): the ones whose
+   * reported occurrences the ledger's daily pass carries on (meetings.ts).
+   */
+  scanSeries(endingAfter: Date, afterId: string | null, limit: number): Promise<EventRow[]>
+  /**
+   * Claims a periodic pass across processes (a lease): true when it last ran `every` ms or more
+   * before `at` (or never), and records `at` as its run; false when it ran more recently.
+   */
+  claimPass(name: string, at: Date, every: number): Promise<boolean>
   /**
    * Everything that may put time on these members' calendars in [from, to):
    * events they own or are a member guest of (a changed instance counts

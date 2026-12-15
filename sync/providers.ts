@@ -1,6 +1,8 @@
-import type { Visibility } from '../types'
+import type { AttendeeRole, Rsvp, Visibility } from '../types'
+import type { PulledGuest } from './store'
 import { CalendarDate } from '@internationalized/date'
 import { CalendarError } from '../errors'
+import { CALENDAR_LIMITS } from '../types'
 import { addDays, dayStart, isTimeZone, localOf } from '../time'
 import { PROVIDER_LABEL, type Fetch, type SyncProvider } from './oauth'
 
@@ -9,6 +11,10 @@ import { PROVIDER_LABEL, type Fetch, type SyncProvider } from './oauth'
  * `syncToken`, Graph `calendarView/delta`) and a push of one event (create / change / delete).
  * Repeating events arrive as their single occurrences (Google `singleEvents`, Graph calendarView),
  * so every pulled event is a plain event here. Pure HTTP mapping: no store, no tokens kept.
+ *
+ * Who a meeting is with comes along (the interaction ledger, meetings.ts): its organiser, its
+ * guests (the provider's attendees without rooms and without the calendar's owner, who is the
+ * member), the owner's own answer and the meeting's iCalendar UID. Nothing here mails anyone.
  */
 
 /** A provider event in our terms; `deleted` = cancelled / removed there. */
@@ -26,6 +32,18 @@ export type RemoteEvent = {
   timeZone: string
   visibility: Visibility
   status: 'confirmed' | 'tentative'
+  /** The organiser's address (lower case) when someone other than the owner organises it; null: the owner does. */
+  organizer: string | null
+  /**
+   * The meeting's iCalendar UID, the same in every attendee's calendar; for one instance of a
+   * Google series (whose instances share the series' UID) `<UID>#<instance start, ISO>`, the shape
+   * an invitation for one instance gets (ics-read.ts RECURRENCE-ID). Microsoft gives each instance its own.
+   */
+  icalUid: string | null
+  /** The owner's own answer; null when they organise it (or the provider does not list them). */
+  ownerRsvp: Rsvp | null
+  /** The guests: no room or other resource, not the owner, not the organiser. */
+  guests: PulledGuest[]
 }
 
 /** A local event as it is sent out. */
@@ -65,8 +83,12 @@ export type ProviderApi = {
   remove(token: string, externalId: string, etag: string | null): Promise<void>
 }
 
-/** What mapping needs: the member's zone (all-day events carry none) and now (the first read's window). */
-export type PullContext = { zone: string; now: Date }
+/**
+ * What mapping needs: the member's zone (all-day events carry none), now (the first read's window)
+ * and the connected account's address, lower case (Microsoft marks no attendee as the calendar's
+ * owner, so the owner's own entry is told by its address; Google marks it `self`).
+ */
+export type PullContext = { zone: string; now: Date; account: string | null }
 
 /** How far back the first full read reaches, and (Graph) how far ahead the view runs. */
 export const PULL_WINDOW = { pastDays: 30, futureDays: 365 }
@@ -103,13 +125,53 @@ const dayOf = (raw: string): CalendarDate => {
 
 const zoneOr = (raw: unknown, zone: string): string => (typeof raw === 'string' && isTimeZone(raw) ? raw : zone)
 
+/** An address as the guest model keeps it (lower case); null for an entry without one. */
+const addressOf = (raw: unknown): string | null => (typeof raw === 'string' && raw.trim() !== '' ? raw.trim().toLowerCase() : null)
+
+const nameOf = (raw: unknown): string | null => (typeof raw === 'string' && raw.trim() !== '' ? raw.trim().slice(0, CALENDAR_LIMITS.attendeeName) : null)
+
+/** A provider's answer in the guest model's terms; an answer outside the provider's documented set fails loud. */
+function rsvpOf(provider: SyncProvider, table: Readonly<Record<string, Rsvp>>, raw: unknown): Rsvp {
+  // No answer recorded is no answer yet.
+  if (raw === undefined || raw === null) return 'needs_action'
+  if (typeof raw === 'string' && Object.hasOwn(table, raw)) return table[raw]!
+  throw new CalendarError('upstream', `${PROVIDER_LABEL[provider]} sent an attendee answer Calendar does not know: ${JSON.stringify(raw).slice(0, 60)}`)
+}
+
+/** Guests in the provider's order, each address once. */
+function uniqueGuests(list: PulledGuest[]): PulledGuest[] {
+  const seen = new Set<string>()
+  const out: PulledGuest[] = []
+  for (const g of list) {
+    if (seen.has(g.email)) continue
+    seen.add(g.email)
+    out.push(g)
+  }
+  return out
+}
+
 // ── Google Calendar API v3 ──────────────────────────────────────────────────────
 
 const GOOGLE_EVENTS = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
 
 type GoogleTime = { dateTime?: string; date?: string; timeZone?: string }
+/** Events resource `attendees[]` / `organizer` (Calendar API v3). */
+type GooglePerson = {
+  email?: string
+  displayName?: string
+  self?: boolean
+  organizer?: boolean
+  resource?: boolean
+  optional?: boolean
+  responseStatus?: string
+}
 type GoogleEvent = {
   id: string
+  iCalUID?: string
+  recurringEventId?: string
+  originalStartTime?: GoogleTime
+  organizer?: GooglePerson
+  attendees?: GooglePerson[]
   status?: string
   etag?: string
   updated?: string
@@ -120,6 +182,40 @@ type GoogleEvent = {
   end?: GoogleTime
   visibility?: string
   transparency?: string
+}
+
+const GOOGLE_RSVP: Readonly<Record<string, Rsvp>> = { needsAction: 'needs_action', accepted: 'accepted', declined: 'declined', tentative: 'tentative' }
+
+/** Who a Google meeting is with: organiser, guests (no rooms, not the owner), the owner's answer, its UID. */
+function googleMeeting(e: GoogleEvent, timeZone: string): Pick<RemoteEvent, 'organizer' | 'icalUid' | 'ownerRsvp' | 'guests'> {
+  const organizerSelf = e.organizer?.self === true
+  const organizer = organizerSelf ? null : addressOf(e.organizer?.email)
+  const people = e.attendees ?? []
+  const self = people.find((a) => a.self === true)
+  const guests = uniqueGuests(
+    people
+      .filter((a) => a.self !== true && a.resource !== true && a.organizer !== true)
+      .flatMap((a): PulledGuest[] => {
+        const email = addressOf(a.email)
+        if (email === null || email === organizer) return []
+        const role: AttendeeRole = a.optional === true ? 'optional' : 'required'
+        return [{ email, name: nameOf(a.displayName), role, rsvp: rsvpOf('google', GOOGLE_RSVP, a.responseStatus) }]
+      }),
+  )
+  let icalUid = typeof e.iCalUID === 'string' && e.iCalUID !== '' ? e.iCalUID : null
+  if (icalUid !== null && e.recurringEventId && e.originalStartTime) {
+    // Every instance of a Google series carries the series' UID: the instance start tells them apart.
+    const o = e.originalStartTime
+    const at = typeof o.date === 'string' ? dayStart(dayOf(o.date), zoneOr(o.timeZone, timeZone)) : date(o.dateTime)
+    if (!at) throw new CalendarError('upstream', `Google Calendar event ${e.id} is an instance of a series without its original start`)
+    icalUid = `${icalUid}#${at.toISOString()}`
+  }
+  return {
+    organizer,
+    icalUid,
+    ownerRsvp: organizerSelf || !self ? null : rsvpOf('google', GOOGLE_RSVP, self.responseStatus),
+    guests,
+  }
 }
 
 export function mapGoogleEvent(e: GoogleEvent, ctx: PullContext): RemoteEvent | null {
@@ -150,6 +246,7 @@ export function mapGoogleEvent(e: GoogleEvent, ctx: PullContext): RemoteEvent | 
     timeZone,
     visibility: e.visibility === 'private' || e.visibility === 'confidential' ? 'private' : 'busy',
     status: e.status === 'tentative' ? 'tentative' : 'confirmed',
+    ...googleMeeting(e, timeZone),
   }
 }
 
@@ -165,6 +262,10 @@ function deletedShape(ctx: PullContext) {
     timeZone: ctx.zone,
     visibility: 'busy' as const,
     status: 'confirmed' as const,
+    organizer: null,
+    icalUid: null,
+    ownerRsvp: null,
+    guests: [],
   }
 }
 
@@ -257,8 +358,17 @@ export function splitGoogleSync(value: string): { syncToken: string; pageToken: 
 const GRAPH = 'https://graph.microsoft.com/v1.0'
 
 type GraphTime = { dateTime?: string; timeZone?: string }
+/** Graph `recipient` / `attendee` (v1.0): the attendee's answer is `status`, its kind `type` (required, optional, resource). */
+type GraphRecipient = { emailAddress?: { name?: string; address?: string } }
+type GraphAttendee = GraphRecipient & { type?: string; status?: { response?: string } }
 type GraphEvent = {
   id: string
+  iCalUId?: string
+  isOrganizer?: boolean
+  organizer?: GraphRecipient
+  attendees?: GraphAttendee[]
+  /** The calendar owner's own answer. */
+  responseStatus?: { response?: string }
   '@removed'?: unknown
   '@odata.etag'?: string
   changeKey?: string
@@ -280,6 +390,45 @@ const graphUtc = (t: GraphTime | undefined): Date | null => {
   if (!t?.dateTime) return null
   const raw = /[zZ]|[+-]\d{2}:\d{2}$/.test(t.dateTime) ? t.dateTime : `${t.dateTime}Z`
   return date(raw)
+}
+
+/** `responseStatus.response`; `organizer` marks the organiser's own entry (left out of the guests). */
+const GRAPH_RSVP: Readonly<Record<string, Rsvp>> = {
+  none: 'needs_action',
+  notResponded: 'needs_action',
+  accepted: 'accepted',
+  tentativelyAccepted: 'tentative',
+  declined: 'declined',
+  organizer: 'accepted',
+}
+
+const GRAPH_ROLE: Readonly<Record<string, AttendeeRole>> = { required: 'required', optional: 'optional' }
+
+/** Who a Microsoft meeting is with: organiser, guests (no rooms, not the owner), the owner's answer, its UID. */
+function graphMeeting(e: GraphEvent, ctx: PullContext): Pick<RemoteEvent, 'organizer' | 'icalUid' | 'ownerRsvp' | 'guests'> {
+  const organizerSelf = e.isOrganizer === true
+  const organizer = organizerSelf ? null : addressOf(e.organizer?.emailAddress?.address)
+  const people = e.attendees ?? []
+  if (people.length > 0 && ctx.account === null) {
+    throw new CalendarError('upstream', 'Microsoft calendar sync: the connected account’s address is unknown, so its own entry among a meeting’s guests can’t be told apart. Reconnect the calendar.')
+  }
+  const guests = uniqueGuests(
+    people.flatMap((a): PulledGuest[] => {
+      if (a.type === 'resource' || a.status?.response === 'organizer') return []
+      const email = addressOf(a.emailAddress?.address)
+      if (email === null || email === ctx.account || email === organizer) return []
+      const role = a.type === undefined ? 'required' : GRAPH_ROLE[a.type]
+      if (!role) throw new CalendarError('upstream', `Microsoft sent an attendee type Calendar does not know: ${JSON.stringify(a.type).slice(0, 60)}`)
+      return [{ email, name: nameOf(a.emailAddress?.name), role, rsvp: rsvpOf('microsoft', GRAPH_RSVP, a.status?.response) }]
+    }),
+  )
+  const own = e.responseStatus?.response
+  return {
+    organizer,
+    icalUid: typeof e.iCalUId === 'string' && e.iCalUId !== '' ? e.iCalUId : null,
+    ownerRsvp: organizerSelf || own === 'organizer' || own === undefined ? null : rsvpOf('microsoft', GRAPH_RSVP, own),
+    guests,
+  }
 }
 
 export function mapGraphEvent(e: GraphEvent, ctx: PullContext): RemoteEvent | null {
@@ -308,6 +457,7 @@ export function mapGraphEvent(e: GraphEvent, ctx: PullContext): RemoteEvent | nu
     timeZone,
     visibility: e.sensitivity === 'private' || e.sensitivity === 'confidential' ? 'private' : 'busy',
     status: e.showAs === 'tentative' ? 'tentative' : 'confirmed',
+    ...graphMeeting(e, ctx),
   }
 }
 

@@ -11,8 +11,9 @@
 // `calendar.booking-pages` (the security check's public booking pages). It uses Calls'
 // `calls.scheduler` and Email's `email.personal-mail`.
 // start() provides the mail-reading job's handler to the core's job queue, the calendar-sync module
-// tick and its part of interactions.backfill (meetings to the core's interaction ledger, meetings.ts);
-// stop() takes them back.
+// tick (with the interaction ledger's daily pass after it: repeating meetings carried on a year
+// ahead) and its part of interactions.backfill (meetings to the core's interaction ledger,
+// meetings.ts, guests and organisers read from connected calendars included); stop() takes them back.
 import {
   defineOfficialModule,
   directoryOf,

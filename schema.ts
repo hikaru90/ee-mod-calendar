@@ -9,7 +9,8 @@ import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, u
  * mod_calendar with their data when it provisions the module (src/lib/server/module-db-adopt.ts),
  * leaving a compatibility view in the company schema for a rollback to an older core. The module
  * reaches them on its own connection (`ctx.data.db()`, search_path mod_calendar, so the names here
- * stay unqualified).
+ * stay unqualified). Changes since are this repo's own migrations (migrations/, run by the host's
+ * module migration runner after the adoption, add-only): 0001_meeting_guests.
  *
  * Foreign keys into the core, undeclared here (a module never imports a core table):
  * calendar_proposals.mailbox_id / message_id and calendar_mail_invites.mailbox_id / message_id still
@@ -60,6 +61,15 @@ export const calendarEvents = pgTable(
     syncExternalId: text('sync_external_id'),
     syncEtag: text('sync_etag'),
     syncRemoteUpdatedAt: timestamp('sync_remote_updated_at', { withTimezone: true }),
+    /**
+     * The meeting as the provider names it (module migration 0001_meeting_guests; events read from
+     * Google / Microsoft only): the organiser's address when someone other than the owner organised
+     * it (null: the owner), its iCalendar UID (`<UID>#<instance start>` for one instance of a Google
+     * series), and the owner's own answer (null: they organise it).
+     */
+    syncOrganizer: text('sync_organizer'),
+    syncIcalUid: text('sync_ical_uid'),
+    syncOwnerRsvp: text('sync_owner_rsvp', { enum: ['needs_action', 'accepted', 'declined', 'tentative'] }),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -87,6 +97,8 @@ export const calendarAttendees = pgTable(
     name: text('name'),
     role: text('role', { enum: ['required', 'optional'] }).notNull().default('required'),
     rsvp: text('rsvp', { enum: ['needs_action', 'accepted', 'declined', 'tentative'] }).notNull().default('needs_action'),
+    /** `sync`: read from the owner's connected Google / Microsoft calendar, never mailed by Calendar (module migration 0001); `local`: added here. */
+    origin: text('origin', { enum: ['local', 'sync'] }).notNull().default('local'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -283,6 +295,12 @@ export const calendarConnections = pgTable(
     lastError: text('last_error'),
     pushChannelId: text('push_channel_id'),
     pushChannelExpiresAt: timestamp('push_channel_expires_at', { withTimezone: true }),
+    /**
+     * The one full read that fills in the guests and organiser of events synced before Calendar read
+     * them (module migration 0001): `pending` = start it on the next pass, `reading` = under way
+     * (pulled copies are applied even when their etag is already held), null = done / not needed.
+     */
+    guestsResync: text('guests_resync', { enum: ['pending', 'reading'] }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -314,3 +332,12 @@ export const calendarSyncOutbox = pgTable(
   },
   (t) => [index('calendar_sync_outbox_connection_idx').on(t.connectionId, t.createdAt)],
 )
+
+/**
+ * Periodic passes across processes (module migration 0001): when each last ran. A pass claims its
+ * row (an update only when it last ran long enough ago), so one process runs it per period.
+ */
+export const calendarPasses = pgTable('calendar_passes', {
+  name: text('name').primaryKey(),
+  ranAt: timestamp('ran_at', { withTimezone: true }).notNull(),
+})

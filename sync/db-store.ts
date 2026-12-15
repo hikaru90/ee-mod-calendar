@@ -1,7 +1,8 @@
-import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
+import type { ConnectionRow, OutboxRow, PulledGuest, SyncedEventRow, SyncStore } from './store'
 import { and, asc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm'
-import { calendarConnections, calendarEvents, calendarOauthStates, calendarSyncOutbox } from '../schema'
+import { calendarAttendees, calendarConnections, calendarEvents, calendarOauthStates, calendarSyncOutbox } from '../schema'
 import type { CalendarDb } from '../db'
+import { pulledGuestsToKeep, samePulledGuests } from './store'
 
 /** SyncStore over Postgres (migration 0235; in mod_calendar on the module's own connection, no RLS: the services decide). */
 
@@ -9,6 +10,10 @@ const toEvent = (r: typeof calendarEvents.$inferSelect): SyncedEventRow => ({
   ...r,
   exdates: (r.exdates as unknown[]).map((v) => (v instanceof Date ? v : new Date(String(v)))),
 })
+
+/** Guest rows of origin `sync` (ids and stamps from the column defaults). */
+const pulledRows = (eventId: string, list: readonly PulledGuest[]) =>
+  list.map((g) => ({ eventId, memberId: null, email: g.email, name: g.name, role: g.role, rsvp: g.rsvp, origin: 'sync' as const }))
 
 export function dbSyncStore(db: CalendarDb): SyncStore {
   return {
@@ -97,8 +102,25 @@ export function dbSyncStore(db: CalendarDb): SyncStore {
       const [r] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, id)).limit(1)
       return r ? toEvent(r) : null
     },
-    async insertEvent(row) {
-      await db.insert(calendarEvents).values(row)
+    async insertEvent(row, guests) {
+      await db.transaction(async (tx) => {
+        await tx.insert(calendarEvents).values(row)
+        const rows = pulledRows(row.id, pulledGuestsToKeep([], guests))
+        if (rows.length > 0) await tx.insert(calendarAttendees).values(rows)
+      })
+    },
+    async replacePulledGuests(eventId, guests) {
+      return db.transaction(async (tx) => {
+        // The event's row first, locked: a concurrent replace of the same event waits here.
+        const [event] = await tx.select({ id: calendarEvents.id }).from(calendarEvents).where(eq(calendarEvents.id, eventId)).for('update')
+        if (!event) throw new Error(`calendar event ${eventId} not found`)
+        const current = await tx.select().from(calendarAttendees).where(eq(calendarAttendees.eventId, eventId))
+        const next = pulledGuestsToKeep(current, guests)
+        if (samePulledGuests(current, next)) return false
+        await tx.delete(calendarAttendees).where(and(eq(calendarAttendees.eventId, eventId), eq(calendarAttendees.origin, 'sync')))
+        if (next.length > 0) await tx.insert(calendarAttendees).values(pulledRows(eventId, next))
+        return true
+      })
     },
     async updateEvent(id, patch) {
       const out = await db.update(calendarEvents).set(patch).where(eq(calendarEvents.id, id)).returning({ id: calendarEvents.id })

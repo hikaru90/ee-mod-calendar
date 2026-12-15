@@ -140,6 +140,7 @@ function connection(t: Pick<Setup, 'store' | 'host'>, over: Partial<ConnectionRo
     status: 'active',
     lastSyncAt: null,
     lastError: null,
+    guestsResync: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...over,
@@ -293,6 +294,7 @@ describe('connections from before the host OAuth service (no reconnect)', () => 
       status: 'active',
       lastSyncAt: null,
       lastError: null,
+      guestsResync: null,
       createdAt: new Date('2026-12-01T00:00:00Z'),
       updatedAt: NOW,
     }
@@ -453,10 +455,168 @@ describe('incremental pull', () => {
   })
 
   it('maps cancelled / removed events to deletions and skips shapes without times', () => {
-    const ctx = { zone: 'UTC', now: NOW }
+    const ctx = { zone: 'UTC', now: NOW, account: 'ana@gmail.com' }
     expect(mapGoogleEvent({ id: 'x', status: 'cancelled' }, ctx)?.deleted).toBe(true)
     expect(mapGoogleEvent({ id: 'x' }, ctx)).toBeNull()
     expect(mapGraphEvent({ id: 'y', isCancelled: true }, ctx)?.deleted).toBe(true)
+  })
+})
+
+describe('who a meeting is with (the interaction ledger)', () => {
+  const ctx = { zone: 'Europe/Berlin', now: NOW, account: 'ana@gmail.com' }
+
+  // Calendar API v3, Events resource (singleEvents=true): one instance of a series someone else organises.
+  const googleInstance = {
+    etag: '"3181161784712000"',
+    id: '4eahs9ghkhrvkld72hogu9ph3e_20261210T150000Z',
+    status: 'confirmed',
+    updated: '2026-12-01T10:00:00.000Z',
+    summary: 'Quarterly review',
+    description: 'Numbers first',
+    iCalUID: '4eahs9ghkhrvkld72hogu9ph3e@google.com',
+    recurringEventId: '4eahs9ghkhrvkld72hogu9ph3e',
+    originalStartTime: { dateTime: '2026-12-10T16:00:00+01:00', timeZone: 'Europe/Berlin' },
+    start: { dateTime: '2026-12-10T16:00:00+01:00', timeZone: 'Europe/Berlin' },
+    end: { dateTime: '2026-12-10T17:00:00+01:00', timeZone: 'Europe/Berlin' },
+    organizer: { email: 'mara@northwind.example', displayName: 'Mara Voss' },
+    attendees: [
+      { email: 'mara@northwind.example', displayName: 'Mara Voss', organizer: true, responseStatus: 'accepted' },
+      { email: 'ana@gmail.com', self: true, responseStatus: 'tentative' },
+      { email: 'Li.Chen@Northwind.example', displayName: 'Li Chen', optional: true, responseStatus: 'needsAction' },
+      { email: 'tom@northwind.example', responseStatus: 'declined' },
+      { email: 'c_1888abc@resource.calendar.google.com', displayName: 'Room Berlin 3', resource: true, responseStatus: 'accepted' },
+    ],
+  }
+
+  it('Google: the organiser, the guests without rooms and without the owner’s own (self) entry, the owner’s answer, the instance’s UID', () => {
+    expect(mapGoogleEvent(googleInstance, ctx)).toMatchObject({
+      organizer: 'mara@northwind.example',
+      icalUid: '4eahs9ghkhrvkld72hogu9ph3e@google.com#2026-12-10T15:00:00.000Z',
+      ownerRsvp: 'tentative',
+      guests: [
+        { email: 'li.chen@northwind.example', name: 'Li Chen', role: 'optional', rsvp: 'needs_action' },
+        { email: 'tom@northwind.example', name: null, role: 'required', rsvp: 'declined' },
+      ],
+    })
+  })
+
+  it('Google: a meeting the owner organises (organizer.self) has no other organiser and no answer of theirs; a single event’s UID is plain', () => {
+    const own = mapGoogleEvent(
+      {
+        id: 'g7',
+        etag: '"7"',
+        iCalUID: 'g7@google.com',
+        summary: 'Pricing',
+        start: { dateTime: '2026-12-08T10:00:00Z' },
+        end: { dateTime: '2026-12-08T11:00:00Z' },
+        organizer: { email: 'ana@gmail.com', self: true },
+        attendees: [
+          { email: 'ana@gmail.com', self: true, organizer: true, responseStatus: 'accepted' },
+          { email: 'mara@northwind.example', responseStatus: 'accepted' },
+        ],
+      },
+      ctx,
+    )
+    expect(own).toMatchObject({ organizer: null, icalUid: 'g7@google.com', ownerRsvp: null, guests: [{ email: 'mara@northwind.example', rsvp: 'accepted' }] })
+    expect(mapGoogleEvent({ id: 'g8', start: { dateTime: '2026-12-08T10:00:00Z' }, end: { dateTime: '2026-12-08T11:00:00Z' } }, ctx)).toMatchObject({ organizer: null, guests: [] })
+  })
+
+  it('Google: an answer outside the documented set fails loud', () => {
+    expect(() => mapGoogleEvent({ ...googleInstance, attendees: [{ email: 'x@y.example', responseStatus: 'maybe' }] }, ctx)).toThrow(CalendarError)
+  })
+
+  // Microsoft Graph v1.0, event resource (calendarView/delta returns the properties GET calendarView does).
+  const graphEvent = {
+    id: 'AAMkAGI1AAAt9AHjAAA=',
+    '@odata.etag': 'W/"ZlnW4RIAV06KYYwlrfNZvQAAKGWwbw=="',
+    lastModifiedDateTime: '2026-12-02T08:00:00Z',
+    iCalUId: '040000008200E00074C5B7101A82E00800000000D3F4C5E7B5C2DB01000000000000000010000000',
+    subject: 'Contract review',
+    isOrganizer: false,
+    responseStatus: { response: 'accepted', time: '2026-12-02T08:00:00Z' },
+    start: { dateTime: '2026-12-09T10:00:00.0000000', timeZone: 'UTC' },
+    end: { dateTime: '2026-12-09T11:00:00.0000000', timeZone: 'UTC' },
+    organizer: { emailAddress: { name: 'Mara Voss', address: 'Mara@Northwind.example' } },
+    attendees: [
+      { type: 'required', status: { response: 'none', time: '0001-01-01T00:00:00Z' }, emailAddress: { name: 'Ana Lind', address: 'Ana@Contoso.example' } },
+      { type: 'optional', status: { response: 'tentativelyAccepted', time: '2026-12-02T09:00:00Z' }, emailAddress: { name: 'Li Chen', address: 'li@northwind.example' } },
+      { type: 'required', status: { response: 'declined', time: '2026-12-02T09:30:00Z' }, emailAddress: { name: 'Tom Berg', address: 'tom@northwind.example' } },
+      { type: 'resource', status: { response: 'accepted', time: '2026-12-02T08:00:00Z' }, emailAddress: { name: 'Conf Room 1', address: 'room1@contoso.example' } },
+    ],
+  }
+  const contoso = { ...ctx, account: 'ana@contoso.example' }
+
+  it('Microsoft: the organiser, the guests without resources and without the connected account’s own entry, the owner’s answer, the iCalUId', () => {
+    expect(mapGraphEvent(graphEvent, contoso)).toMatchObject({
+      organizer: 'mara@northwind.example',
+      icalUid: '040000008200E00074C5B7101A82E00800000000D3F4C5E7B5C2DB01000000000000000010000000',
+      ownerRsvp: 'accepted',
+      guests: [
+        { email: 'li@northwind.example', name: 'Li Chen', role: 'optional', rsvp: 'tentative' },
+        { email: 'tom@northwind.example', name: 'Tom Berg', role: 'required', rsvp: 'declined' },
+      ],
+    })
+  })
+
+  it('Microsoft: a meeting the owner organises (isOrganizer) has no other organiser; without the account’s address its guests fail loud', () => {
+    const own = mapGraphEvent({ ...graphEvent, isOrganizer: true, organizer: { emailAddress: { address: 'ana@contoso.example' } }, responseStatus: { response: 'organizer' } }, contoso)
+    expect(own).toMatchObject({ organizer: null, ownerRsvp: null })
+    expect(() => mapGraphEvent(graphEvent, { ...ctx, account: null })).toThrow(/address is unknown/)
+  })
+
+  it('a pulled meeting is stored with its guests (origin sync) and who organised it; nothing but the provider is called (no mail)', async () => {
+    const { deps, store, host, calls } = setup({ handlers: [(c) => (isList(c) ? json(200, { items: [googleInstance], nextSyncToken: 'S1' }) : null)] })
+    connection({ store, host })
+    await syncConnection(deps, store.connections.get('conn-1')!)
+    const e = [...store.events.values()][0]!
+    expect(e).toMatchObject({ source: 'google', syncOrganizer: 'mara@northwind.example', syncIcalUid: '4eahs9ghkhrvkld72hogu9ph3e@google.com#2026-12-10T15:00:00.000Z', syncOwnerRsvp: 'tentative' })
+    expect(store.guests.map((g) => [g.eventId, g.email, g.role, g.rsvp, g.origin])).toEqual([
+      [e.id, 'li.chen@northwind.example', 'optional', 'needs_action', 'sync'],
+      [e.id, 'tom@northwind.example', 'required', 'declined', 'sync'],
+    ])
+    expect(calls.map((c) => `${c.method} ${c.url.origin}`)).toEqual(['GET https://www.googleapis.com'])
+  })
+
+  it('a connection synced before guests were read reads everything once more, applying copies whose etag it holds; then incremental again', async () => {
+    let incremental = 0
+    const { deps, store, host, calls } = setup({
+      handlers: [
+        (c) => {
+          if (!isList(c)) return null
+          if (c.url.searchParams.get('syncToken') === 'S10') {
+            incremental++
+            return json(200, { items: [{ ...googleInstance, attendees: [] }], nextSyncToken: 'S11' })
+          }
+          // The full read: the same copy (etag held) now read with its guests.
+          return json(200, { items: [googleInstance], nextSyncToken: 'S10' })
+        },
+      ],
+    })
+    connection({ store, host }, { syncCursor: JSON.stringify({ kind: 'sync', value: 'S9' }), guestsResync: 'pending' })
+    store.events.set('ev-9', {
+      ...localEvent({ id: 'ev-9', source: 'google', externalId: googleInstance.id, createdBy: 'calendar-sync:google' }),
+      syncConnectionId: 'conn-1',
+      syncExternalId: googleInstance.id,
+      syncEtag: googleInstance.etag,
+    })
+    await syncConnection(deps, store.connections.get('conn-1')!)
+    expect(calls[0]!.url.searchParams.get('syncToken')).toBeNull()
+    expect(calls[0]!.url.searchParams.get('timeMin')).not.toBeNull()
+    expect(store.events.get('ev-9')).toMatchObject({ syncOrganizer: 'mara@northwind.example', syncOwnerRsvp: 'tentative' })
+    expect(store.guests.filter((g) => g.eventId === 'ev-9').map((g) => g.email)).toEqual(['li.chen@northwind.example', 'tom@northwind.example'])
+    expect(store.connections.get('conn-1')).toMatchObject({ guestsResync: null, syncCursor: JSON.stringify({ kind: 'sync', value: 'S10' }) })
+
+    // Done: an incremental read again, and a copy whose etag is held is our echo once more (not applied).
+    await syncConnection(deps, store.connections.get('conn-1')!)
+    expect(incremental).toBe(1)
+    expect(store.guests.filter((g) => g.eventId === 'ev-9')).toHaveLength(2)
+  })
+
+  it('a reconnect before the resync finished starts it over', async () => {
+    const t = setup()
+    connection(t, { id: 'grant-1', guestsResync: 'reading', syncCursor: JSON.stringify({ kind: 'page', value: 'p3' }) })
+    await connectionFromGrant(t.deps, grantOf())
+    expect(t.store.connections.get('grant-1')).toMatchObject({ guestsResync: 'pending', syncCursor: null })
   })
 })
 

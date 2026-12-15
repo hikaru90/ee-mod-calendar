@@ -1,7 +1,7 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
 import { CalendarError } from './errors'
-import { assertOwner, createEvent, eventDto, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
+import { assertOwner, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 import { localOf } from './time'
 
 /**
@@ -90,8 +90,15 @@ export async function addCall(
     callId = linked
   } else {
     const memberIds = guests.filter((g) => g.memberId !== null && g.rsvp !== 'declined').map((g) => g.memberId!)
-    const emails = guests.filter((g) => g.email !== null && g.rsvp !== 'declined').map((g) => g.email!)
-    if (memberIds.length === 0 && emails.length === 0) throw invalid('Add a guest first: a call needs someone to call.')
+    // Guests read from the connected calendar are not sent the link: Calendar never mails them.
+    const emails = guests.filter((g) => mailable(g) && g.rsvp !== 'declined').map((g) => g.email!)
+    if (memberIds.length === 0 && emails.length === 0) {
+      throw invalid(
+        guests.some((g) => g.origin === 'sync')
+          ? 'The guests of this event come from your connected calendar, and Calendar never emails them: invite the people to send the call link to (Invite to call).'
+          : 'Add a guest first: a call needs someone to call.',
+      )
+    }
     const booked = await calls.book(owner, {
       title: row.title,
       startsAt: row.startsAt,
@@ -173,11 +180,11 @@ export async function inviteToCall(
   const had = new Set(before.filter((g) => g.email !== null).map((g) => g.email!))
   const updated = await updateEvent(d, actor, row.id, { attendees: [...kept, ...(input.guests as unknown[])] })
   const after = await d.store.attendees([row.id])
-  const newcomers = after.filter((a) => a.email !== null && !had.has(a.email)).length
+  const newcomers = after.filter((a) => mailable(a) && !had.has(a.email!)).length
   if (row.callId !== null) return { event: updated, invited: newcomers }
   try {
     const event = await addCall(d, actor, row.id, { externalUrl })
-    return { event, invited: after.filter((a) => a.email !== null && a.rsvp !== 'declined').length }
+    return { event, invited: after.filter((a) => mailable(a) && a.rsvp !== 'declined').length }
   } catch (err) {
     await d.store.replaceAttendees(row.id, before)
     throw err

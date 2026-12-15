@@ -76,6 +76,8 @@ export async function connectionFromGrant(d: ConnectionsDeps, grant: OAuthGrant)
     status: 'active',
     lastSyncAt: null,
     lastError: null,
+    // A reconnect starts the read over; a guest resync not finished yet starts over with it.
+    guestsResync: existing?.guestsResync ? 'pending' : null,
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,
   })

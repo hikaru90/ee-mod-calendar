@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { AttendeeRow, EventRow } from './store'
 import { memoryInteractions } from 'eigen-sdk/official/test-kernel'
 import {
+  MEETING_HORIZON_PASS_EVERY_MS,
   MEETING_LEDGER_BATCH,
+  meetingHorizonPass,
   meetingReporter,
   meetingReports,
   meetingSourceIds,
@@ -12,7 +14,7 @@ import {
   type MeetingReporter,
 } from './meetings'
 import { createEvent, deleteEvent, updateEvent, type CalendarMember } from './service'
-import { memorySyncStore } from './sync/store'
+import { memorySyncStore, type PulledGuest } from './sync/store'
 import { fixture, timed, user } from './test-fixtures'
 
 /**
@@ -66,6 +68,7 @@ const guest = (eventId: string, over: Partial<AttendeeRow>): AttendeeRow => ({
   name: null,
   role: 'required',
   rsvp: 'needs_action',
+  origin: 'local',
   createdAt: at,
   updatedAt: at,
   ...over,
@@ -87,17 +90,25 @@ function ledgerOver(host: ReturnType<typeof memoryInteractions>) {
   return { ledger, calls }
 }
 
-/** The service over a reporting store (fixture members: olga, adam, ana, ben @example.com). */
+/** The service over a reporting store (fixture members: olga, adam, ana, ben @example.com); the reporter's clock can move. */
 function setup() {
   const f = fixture()
   const raw = f.store
   const host = memoryInteractions()
   const { ledger, calls } = ledgerOver(host)
-  const reporter = meetingReporter({ store: raw, members: f.deps.members, invitationOf: async () => null, ledger, now: () => NOW })
+  const clock = { now: NOW }
+  const reporter = meetingReporter({ store: raw, members: f.deps.members, invitationOf: async () => null, ledger, now: () => clock.now })
   f.deps.store = reportingCalendarStore(raw, reporter)
   const held = () => [...host.rows.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId))
-  return { deps: f.deps, raw, host, calls, reporter, held }
+  return { deps: f.deps, raw, host, calls, reporter, held, clock }
 }
+
+/** An event read from Ana's connected Google calendar. */
+const pulledEvent = (id: string, over: Partial<EventRow> = {}): EventRow =>
+  event(id, { source: 'google', externalId: `g-${id}`, syncExternalId: `g-${id}`, syncIcalUid: `${id}@google.com`, ...over })
+
+/** A guest read from the provider. */
+const pulledGuest = (eventId: string, over: Partial<AttendeeRow>): AttendeeRow => guest(eventId, { origin: 'sync', rsvp: 'accepted', ...over })
 
 describe('meetingReports', () => {
   it('a meeting with guests: the owner organises, every guest is a guest; its start, the owner and their address — no title, notes or place', async () => {
@@ -199,6 +210,72 @@ describe('meetingReports', () => {
   })
 })
 
+describe('meetings from a connected Google / Microsoft calendar', () => {
+  const report = (root: EventRow, attendees: AttendeeRow[]) => meetingReports({ root, overrides: [], attendees, invitation: null }, members, NOW)
+
+  it('someone else organised it: they are `from`, the owner and the guests who did not decline are guests, the provider’s iCalUID the exchange', () => {
+    const root = pulledEvent('e-1', { syncOrganizer: 'Mara@Northwind.example', syncIcalUid: '7kq2@google.com', syncOwnerRsvp: 'accepted' })
+    const reports = report(root, [
+      pulledGuest('e-1', { email: 'li@northwind.example' }),
+      pulledGuest('e-1', { email: 'tom@northwind.example', rsvp: 'declined' }),
+    ])
+    expect(reports).toEqual([
+      {
+        sourceKind: 'meeting',
+        sourceId: 'e-1',
+        occurredAt: new Date('2026-11-17T14:00:00Z'),
+        direction: 'meeting',
+        memberUserId: 'ana',
+        via: 'ana@example.com',
+        exchangeId: '7kq2@google.com',
+        participants: [
+          { address: 'mara@northwind.example', role: 'from' },
+          { address: 'ana@example.com', role: 'guest' },
+          { address: 'li@northwind.example', role: 'guest' },
+        ],
+      },
+    ])
+  })
+
+  it('the owner organised it: they are `from`; someone else organising with no other guest is still a meeting', () => {
+    const own = report(pulledEvent('e-1'), [pulledGuest('e-1', { email: 'mara@northwind.example' })])
+    expect(own[0]!.participants).toEqual([
+      { address: 'ana@example.com', role: 'from' },
+      { address: 'mara@northwind.example', role: 'guest' },
+    ])
+    const invitedOnly = report(pulledEvent('e-2', { syncOrganizer: 'mara@northwind.example', syncOwnerRsvp: 'tentative' }), [])
+    expect(invitedOnly[0]!.participants).toEqual([
+      { address: 'mara@northwind.example', role: 'from' },
+      { address: 'ana@example.com', role: 'guest' },
+    ])
+  })
+
+  it('nothing to report: the owner declined it, or no one but the owner is in it', () => {
+    expect(report(pulledEvent('e-1', { syncOrganizer: 'mara@northwind.example', syncOwnerRsvp: 'declined' }), [pulledGuest('e-1', { email: 'li@northwind.example' })])).toEqual([])
+    expect(report(pulledEvent('e-1'), [])).toEqual([])
+  })
+
+  it('both sides of one meeting count once: the organiser’s and a guest’s copy carry the same exchange', () => {
+    // Ana organised it in her Google calendar; Ben's Google calendar holds his copy of the same meeting.
+    const anas = report(pulledEvent('e-1', { syncIcalUid: 'shared-uid@google.com' }), [pulledGuest('e-1', { email: 'ben@example.com' })])
+    const bens = report(
+      pulledEvent('e-2', { ownerId: 'ben', syncOrganizer: 'ana@example.com', syncIcalUid: 'shared-uid@google.com', syncOwnerRsvp: 'accepted' }),
+      [],
+    )
+    expect(anas[0]!.exchangeId).toBe('shared-uid@google.com')
+    expect(bens[0]!.exchangeId).toBe('shared-uid@google.com')
+    expect(bens[0]!.participants).toEqual([
+      { address: 'ana@example.com', role: 'from' },
+      { address: 'ben@example.com', role: 'guest' },
+    ])
+  })
+
+  it('an event made here keeps its own id as the exchange, even once mirrored to Google', () => {
+    const local = event('e-1', { syncConnectionId: 'c-1', syncExternalId: 'g-1', syncIcalUid: 'pushed@google.com' })
+    expect(report(local, [guest('e-1', { email: 'mara@northwind.example' })])[0]!.exchangeId).toBe('e-1')
+  })
+})
+
 describe('reportingCalendarStore', () => {
   it('moving an event reports it again under the same id (no second interactions.recorded); a title change reports nothing', async () => {
     const s = setup()
@@ -270,39 +347,81 @@ describe('reportingCalendarStore', () => {
 })
 
 describe('reportingSyncStore', () => {
-  it('a pulled change moves the meeting, a pulled delete withdraws it; a pulled event without guests and a push’s stamps report nothing', async () => {
+  function syncSetup() {
     const sync = memorySyncStore()
-    const guests: AttendeeRow[] = []
     const host = memoryInteractions()
     const { ledger, calls } = ledgerOver(host)
     const reporter = meetingReporter({
       store: {
         getEvent: (id) => sync.getEvent(id),
-        attendees: async (ids) => guests.filter((g) => ids.includes(g.eventId)),
+        attendees: async (ids) => sync.guests.filter((g) => ids.includes(g.eventId)),
         overrides: async () => [],
         scanEvents: async () => [],
+        scanSeries: async () => [],
       },
       members: async () => MEMBERS,
       invitationOf: async () => null,
       ledger,
       now: () => NOW,
     })
-    const store = reportingSyncStore(sync, reporter)
+    return { sync, host, calls, store: reportingSyncStore(sync, reporter) }
+  }
+  const mara: PulledGuest = { email: 'mara@northwind.example', name: 'Mara Voss', role: 'required', rsvp: 'accepted' }
 
-    guests.push(guest('e-1', { email: 'mara@northwind.example' }))
-    await store.insertEvent(event('e-1'))
-    expect([...host.rows.values()].map((r) => r.occurredAt.toISOString())).toEqual(['2026-11-17T14:00:00.000Z'])
+  it('a pulled event comes with its guests and is reported once; a pulled change moves it, a pulled delete withdraws it', async () => {
+    const { sync, host, store } = syncSetup()
+    await store.insertEvent(pulledEvent('e-1', { syncIcalUid: 'u-1@google.com' }), [mara])
+    expect(sync.guests).toMatchObject([{ eventId: 'e-1', email: 'mara@northwind.example', origin: 'sync', rsvp: 'accepted' }])
+    expect([...host.rows.values()].map((r) => [r.occurredAt.toISOString(), r.exchangeId])).toEqual([['2026-11-17T14:00:00.000Z', 'u-1@google.com']])
+    expect(host.recorded).toHaveLength(1)
     await store.updateEvent('e-1', { startsAt: new Date('2026-11-18T14:00:00Z'), endsAt: new Date('2026-11-18T15:00:00Z'), syncEtag: 'e2' })
     expect([...host.rows.values()].map((r) => r.occurredAt.toISOString())).toEqual(['2026-11-18T14:00:00.000Z'])
+    await store.deleteEvent('e-1')
+    expect(host.rows.size).toBe(0)
+  })
 
+  it('the provider’s guest list changing reports again (the last guest declining withdraws it); the same list, a push’s stamps or a guestless event report nothing', async () => {
+    const { host, calls, store } = syncSetup()
+    await store.insertEvent(pulledEvent('e-1'), [mara])
     const before = { ...calls }
+    expect(await store.replacePulledGuests('e-1', [mara])).toBe(false)
     await store.updateEvent('e-1', { syncConnectionId: 'c-1', syncExternalId: 'x-1', syncEtag: 'e3', syncRemoteUpdatedAt: NOW })
-    await store.insertEvent(event('e-2', { source: 'google', externalId: 'g-2', syncExternalId: 'g-2' }))
+    await store.insertEvent(pulledEvent('e-2'), [])
     expect(calls).toEqual(before)
     expect(host.rows.size).toBe(1)
 
-    await store.deleteEvent('e-1')
+    expect(await store.replacePulledGuests('e-1', [mara, { email: 'li@northwind.example', name: null, role: 'optional', rsvp: 'needs_action' }])).toBe(true)
+    expect([...host.rows.values()][0]).toMatchObject({
+      participants: [
+        { address: 'ana@example.com', role: 'from' },
+        { address: 'mara@northwind.example', role: 'guest' },
+        { address: 'li@northwind.example', role: 'guest' },
+      ],
+    })
+    await store.replacePulledGuests('e-1', [{ ...mara, rsvp: 'declined' }])
     expect(host.rows.size).toBe(0)
+  })
+
+  it('a pulled meeting someone else organised is reported without other guests; the organiser, UID or the owner’s answer changing reports again', async () => {
+    const { host, store } = syncSetup()
+    await store.insertEvent(pulledEvent('e-1', { syncOrganizer: 'mara@northwind.example', syncOwnerRsvp: 'needs_action' }), [])
+    expect([...host.rows.values()][0]!.participants).toEqual([
+      { address: 'mara@northwind.example', role: 'from' },
+      { address: 'ana@example.com', role: 'guest' },
+    ])
+    await store.updateEvent('e-1', { syncOwnerRsvp: 'declined' })
+    expect(host.rows.size).toBe(0)
+  })
+
+  it('a guest the owner added here stays when the provider’s list changes, and is not taken over as a pulled guest', async () => {
+    const { sync, store } = syncSetup()
+    await store.insertEvent(pulledEvent('e-1'), [mara])
+    sync.guests.push(guest('e-1', { id: 'local-1', email: 'boss@acme.example' }))
+    await store.replacePulledGuests('e-1', [{ ...mara, rsvp: 'tentative' }, { email: 'boss@acme.example', name: 'Boss', role: 'required', rsvp: 'accepted' }])
+    expect(sync.guests.map((g) => [g.email, g.origin, g.rsvp])).toEqual([
+      ['boss@acme.example', 'local', 'needs_action'],
+      ['mara@northwind.example', 'sync', 'tentative'],
+    ])
   })
 })
 
@@ -339,6 +458,20 @@ describe('meeting backfill', () => {
     expect(await s.reporter.backfill({ memberUserId: null })).toEqual({ meeting: 1 })
   })
 
+  it('covers events read from a connected calendar: their pulled guests, or someone else organising', async () => {
+    const s = setup()
+    await s.raw.insertEvent(pulledEvent('g-1', { syncIcalUid: 'u-1@google.com' }), [pulledGuest('g-1', { email: 'mara@northwind.example' })])
+    await s.raw.insertEvent(pulledEvent('g-2', { syncOrganizer: 'li@northwind.example', syncIcalUid: 'u-2@google.com', syncOwnerRsvp: 'accepted' }), [])
+    await s.raw.insertEvent(pulledEvent('g-3', { syncOrganizer: 'li@northwind.example', syncOwnerRsvp: 'declined' }), [])
+    await s.raw.insertEvent(pulledEvent('g-4'), [])
+    expect(await s.reporter.backfill({ memberUserId: null })).toEqual({ meeting: 2 })
+    expect(s.held().map((r) => [r.sourceId, r.exchangeId])).toEqual([
+      ['g-1', 'u-1@google.com'],
+      ['g-2', 'u-2@google.com'],
+    ])
+    expect(s.host.recorded).toEqual([])
+  })
+
   it('pages through a large calendar', async () => {
     const s = setup()
     for (let i = 0; i < MEETING_LEDGER_BATCH + 2; i++) {
@@ -347,5 +480,54 @@ describe('meeting backfill', () => {
     }
     expect(await s.reporter.backfill({ memberUserId: null })).toEqual({ meeting: MEETING_LEDGER_BATCH + 2 })
     expect(s.host.rows.size).toBe(MEETING_LEDGER_BATCH + 2)
+  })
+})
+
+describe('the daily pass: a repeating meeting’s year ahead moves on without an edit', () => {
+  const DAY = 86_400_000
+
+  it('reports the occurrences the year ahead has reached since, as history (nobody woken); once a day across processes', async () => {
+    const s = setup()
+    await createEvent(s.deps, user('ana'), { ...timed('2026-11-12', '10:00', '10:30', { rrule: 'FREQ=DAILY' }), attendees: [{ email: 'mara@northwind.example' }] })
+    expect(s.host.rows.size).toBe(365)
+    expect(s.host.recorded).toHaveLength(365)
+
+    s.clock.now = new Date(NOW.getTime() + 10 * DAY)
+    const ran = await meetingHorizonPass({ store: s.raw, reporter: s.reporter, now: s.clock.now })
+    expect(ran).toEqual({ series: 1, reported: 365 })
+    expect(s.host.rows.size).toBe(375)
+    expect([...s.host.rows.values()].map((r) => r.occurredAt.getTime()).sort((a, b) => a - b).at(-1)).toBe(new Date('2027-11-21T09:00:00Z').getTime())
+    expect(s.host.recorded).toHaveLength(365)
+
+    // Claimed for the day: a second process (or tick) the same day does nothing.
+    expect(await meetingHorizonPass({ store: s.raw, reporter: s.reporter, now: new Date(s.clock.now.getTime() + 3_600_000) })).toBeNull()
+    s.clock.now = new Date(s.clock.now.getTime() + MEETING_HORIZON_PASS_EVERY_MS)
+    expect(await meetingHorizonPass({ store: s.raw, reporter: s.reporter, now: s.clock.now })).toMatchObject({ series: 1 })
+    expect(s.host.rows.size).toBe(376)
+  })
+
+  it('reads only series still running that have someone else in them; a member who keeps their calendar out is skipped', async () => {
+    const s = setup()
+    const reads: string[] = []
+    const store = {
+      ...s.raw,
+      scanSeries: async (...a: Parameters<typeof s.raw.scanSeries>) => {
+        const rows = await s.raw.scanSeries(...a)
+        reads.push(...rows.map((r) => r.id))
+        return rows
+      },
+    }
+    const reporter = meetingReporter({ store, members: s.deps.members, invitationOf: async () => null, ledger: ledgerOver(s.host).ledger, now: () => s.clock.now })
+    await s.raw.insertEvent(event('single'), [guest('single', { email: 'mara@northwind.example' })])
+    await s.raw.insertEvent(event('ended', { rrule: 'FREQ=DAILY;COUNT=2', recurrenceEndsAt: new Date('2026-11-18T15:00:00Z') }), [guest('ended', { email: 'mara@northwind.example' })])
+    await s.raw.insertEvent(event('alone', { rrule: 'FREQ=WEEKLY;BYDAY=TU' }), [])
+    await s.raw.insertEvent(event('bens', { ownerId: 'ben', rrule: 'FREQ=WEEKLY;BYDAY=TU' }), [guest('bens', { email: 'mara@northwind.example' })])
+    // Tuesdays 14:00Z from 17 November 2026: from 1 December, 53 of them before the year ahead ends.
+    await s.raw.insertEvent(event('weekly', { rrule: 'FREQ=WEEKLY;BYDAY=TU' }), [guest('weekly', { email: 'mara@northwind.example' })])
+    s.host.optOut('ben')
+    s.clock.now = new Date('2026-12-01T00:00:00Z')
+    expect(await reporter.carryOn()).toEqual({ series: 1, reported: 53 })
+    expect(reads.sort()).toEqual(['alone', 'bens', 'weekly'])
+    expect(new Set([...s.host.rows.values()].map((r) => r.sourceId.split('/')[0]))).toEqual(new Set(['weekly']))
   })
 })

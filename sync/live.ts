@@ -59,24 +59,35 @@ export async function syncHook() {
   return outboxHook((await syncDeps()).store)
 }
 
-let running: Promise<SyncPassResult> | null = null
+let running: Promise<SyncPassResult | null> | null = null
 
 /**
  * The module tick (every minute on the job-queue tick, while Calendar is on): starts one bounded
  * pass in the background when none runs — never holds the tick for the providers' round trips.
+ * After the sync pass, the interaction ledger's daily pass (meetings-live.ts meetingHorizonTick:
+ * repeating meetings carried on a year ahead); either failing is logged and never stops the other.
  */
 export async function calendarSyncTick(): Promise<void> {
   if (running) return
   running = (async () => {
-    const { syncDue } = await import('./engine')
-    return syncDue(await syncDeps())
+    let result: SyncPassResult | null = null
+    try {
+      const { syncDue } = await import('./engine')
+      result = await syncDue(await syncDeps())
+      if (result.connections > 0) console.info('[calendar-sync] pass', result)
+    } catch (err) {
+      console.error('[calendar-sync] pass failed', { message: err instanceof Error ? err.message : String(err) })
+    }
+    try {
+      await (await import('../meetings-live')).meetingHorizonTick()
+    } catch (err) {
+      console.error('[calendar] interaction ledger: the daily pass failed (interactions.backfill repairs it)', {
+        message: err instanceof Error ? err.message : String(err),
+      })
+    }
+    return result
   })()
-  running
-    .then((r) => {
-      if (r.connections > 0) console.info('[calendar-sync] pass', r)
-    })
-    .catch((err: unknown) => console.error('[calendar-sync] pass failed', { message: err instanceof Error ? err.message : String(err) }))
-    .finally(() => {
-      running = null
-    })
+  void running.finally(() => {
+    running = null
+  })
 }

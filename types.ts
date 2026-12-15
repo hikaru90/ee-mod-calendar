@@ -25,6 +25,10 @@ export type AttendeeRole = (typeof ATTENDEE_ROLES)[number]
 export const RSVPS = ['needs_action', 'accepted', 'declined', 'tentative'] as const
 export type Rsvp = (typeof RSVPS)[number]
 
+/** Where a guest comes from: added here, or read from the owner's connected Google / Microsoft calendar. */
+export const GUEST_ORIGINS = ['local', 'sync'] as const
+export type GuestOrigin = (typeof GUEST_ORIGINS)[number]
+
 export const CALENDAR_LIMITS = {
   title: 300,
   notes: 5000,

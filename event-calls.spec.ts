@@ -240,3 +240,65 @@ describe('a call set up in Calls lands in the calendar (wish 1f63200c)', () => {
     ).rejects.toMatchObject({ code: 'not_found' })
   })
 })
+
+describe('guests read from a connected Google / Microsoft calendar are never mailed by Calendar', () => {
+  /** Ana's event as calendar sync stores a pulled meeting: source google, the provider's guests of origin `sync`. */
+  async function pulledMeeting(s: ReturnType<typeof setup>, emails: string[]) {
+    const e = await createEvent(s.deps, user('ana'), timed('2026-11-16', '10:00', '10:45', { title: 'Northwind sync' }))
+    const row = s.store.events.get(e.id)!
+    s.store.events.set(e.id, { ...row, source: 'google', externalId: 'g-1', syncExternalId: 'g-1', syncOrganizer: 'mara@northwind.example', syncIcalUid: 'g-1@google.com' })
+    for (const [i, email] of emails.entries()) {
+      s.store.guests.set(`pulled-${i}`, {
+        id: `pulled-${i}`,
+        eventId: e.id,
+        memberId: null,
+        email,
+        name: null,
+        role: 'required',
+        rsvp: 'accepted',
+        origin: 'sync',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        updatedAt: new Date('2026-11-01T00:00:00Z'),
+      })
+    }
+    return e.id
+  }
+  const origins = (s: ReturnType<typeof setup>) => [...s.store.guests.values()].map((g) => [g.email, g.origin]).sort()
+
+  it('Add a call to a pulled meeting with only its provider’s guests books nothing and says why', async () => {
+    const s = setup()
+    const id = await pulledMeeting(s, ['mara@northwind.example', 'li@northwind.example'])
+    await expect(addCall(s.deps, user('ana'), id, {})).rejects.toThrow(/connected calendar/)
+    expect(s.booked).toEqual([])
+  })
+
+  it('a guest added here gets the call link; the provider’s guests, kept through the edit, do not', async () => {
+    const s = setup()
+    const id = await pulledMeeting(s, ['mara@northwind.example'])
+    // The event dialog saves the whole list: the pulled guest as it is, plus one added here.
+    await updateEvent(s.deps, user('ana'), id, { attendees: [{ email: 'mara@northwind.example' }, { email: 'tom@partner.example' }] })
+    expect(origins(s)).toEqual([
+      ['mara@northwind.example', 'sync'],
+      ['tom@partner.example', 'local'],
+    ])
+    const withCall = await addCall(s.deps, user('ana'), id, {})
+    expect(s.booked.map((b) => b.guests)).toEqual([['tom@partner.example']])
+    expect(withCall.callId).toBe('call-1')
+    // A later save that adds someone mails only them, never the pulled guest.
+    await updateEvent(s.deps, user('ana'), id, { attendees: [{ email: 'mara@northwind.example' }, { email: 'tom@partner.example' }, { email: 'li@partner.example' }] })
+    expect(s.invites).toEqual([{ userId: 'ana', callId: 'call-1', guests: ['li@partner.example'], timeZone: 'Europe/Berlin' }])
+  })
+
+  it('Invite to call on a pulled meeting books the call for the addresses given, counting only them', async () => {
+    const s = setup()
+    const id = await pulledMeeting(s, ['mara@northwind.example', 'li@northwind.example'])
+    const out = await inviteToCall(s.deps, user('ana'), id, { guests: [{ email: 'tom@partner.example' }] })
+    expect(s.booked[0]).toMatchObject({ guests: ['tom@partner.example'], memberIds: [] })
+    expect(out.invited).toBe(1)
+    expect(origins(s)).toEqual([
+      ['li@northwind.example', 'sync'],
+      ['mara@northwind.example', 'sync'],
+      ['tom@partner.example', 'local'],
+    ])
+  })
+})

@@ -36,6 +36,9 @@ maps them. A test that needs an island host sets one or `vi.mock`s the shim.
 
 The Postgres specs (`*.pg.spec.ts`) need a database: the core's test Postgres (`npm run db:up` in an
 eigen-enterprise checkout, migrated with `npm run db:migrate`) is the one they are written against.
+Calendar's tables there are the ones core migrations made; the specs apply this repo's own
+`migrations/` to them once (`pg-test-migrations.ts`, recorded in `calendar_spec_migrations`), as the
+host does after adopting the tables into `mod_calendar`.
 
 ```sh
 DATABASE_URL=postgres://eigen:eigen@localhost:5433/eigen npm run gate

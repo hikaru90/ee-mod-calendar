@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { CalendarDb } from './db'
 import * as schema from './schema'
+import { applyCalendarMigrations } from './pg-test-migrations'
 import { dbProposalStore } from './proposal-db-store'
 
 /**
@@ -26,6 +27,7 @@ describe.skipIf(!url)('calendar proposals store (Postgres)', () => {
   beforeAll(async () => {
     sql = postgres(url!, { prepare: false, max: 2, onnotice: () => {} })
     db = drizzle(sql, { schema })
+    await applyCalendarMigrations(sql)
     await sql`insert into mailboxes (id, kind, group_id, created_by) values (${mailboxId}, 'shared', ${`g-${run}`}, 'pg-spec')`
     for (const id of mails) {
       await sql`insert into inbox_messages (id, mailbox_id, folder, thread_id, "from", subject, snippet, received_at, size_bytes)

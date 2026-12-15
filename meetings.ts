@@ -16,16 +16,25 @@ import { occurrences } from './service'
  *   `occurredAt` its start (a future one is the "next meeting"), `memberUserId` the calendar's owner,
  *   `via` the owner's address (their calendar's).
  * - **The organiser:** the owner, for an event made here (the app, a tool, a booking, a call); the
- *   invitation's organiser for one accepted from an invitation by mail (the owner is then a guest).
- * - **The exchange:** the event's UID — an invitation's UID, else the event's own id (the UID its
- *   invitations carry is made from it) — so each member's copy of one invitation counts once.
+ *   invitation's organiser for one accepted from an invitation by mail; the provider's organiser for
+ *   one read from a connected Google / Microsoft calendar (sync/). When someone else organises it,
+ *   the owner is a guest.
+ * - **The guests:** the event's guests (added here, or read from the provider: rooms and the owner's
+ *   own entry are never read as guests, sync/providers.ts), without those who declined.
+ * - **The exchange:** the meeting's UID, so each member's copy of one meeting counts once: an
+ *   invitation's UID; for an event read from a provider, the provider's iCalendar UID (Google's
+ *   instances of a series `<UID>#<instance start>`); else the event's own id (the UID its
+ *   invitations carry is made from it).
  * - **Repeating events:** one interaction per occurrence (sourceId `<series id>/<instance start>`,
  *   exchange `<uid>#<instance start>`), from the series' start to MEETING_HORIZON_DAYS ahead; a
  *   changed instance replaces its occurrence under the same id. The horizon moves on with every
- *   change of the series and every interactions.backfill run.
+ *   change of the series, every interactions.backfill run, and a daily pass (meetingHorizonPass)
+ *   that reports the occurrences a still-running series' year ahead has reached since.
+ *   (A provider's repeating meeting arrives as its occurrences, each a plain event.)
  * - **Nothing to report:** an event with no one but its owner, a guest who declined, a cancelled
- *   event or instance, an invitation its organiser cancelled. What was reported before is withdrawn
- *   (a deleted event, a removed instance, a cancellation, the last guest gone).
+ *   event or instance, an invitation its organiser cancelled, a provider's meeting the owner
+ *   declined. What was reported before is withdrawn (a deleted event, a removed instance, a
+ *   cancellation, the last guest gone).
  * - An address that is no address identifies no one and is left out; so is a former member.
  */
 
@@ -78,6 +87,12 @@ export type MeetingSource = {
 
 const iso = (d: Date) => d.toISOString()
 
+/** An event read from a connected Google / Microsoft calendar. */
+const pulled = (e: EventRow) => e.source === 'google' || e.source === 'microsoft'
+
+/** Whether an event can be a meeting at all before its guests are read: an invitation, or someone else organises it. */
+const othersBeyondGuests = (e: EventRow) => e.source === 'email_proposal' || (e.syncOrganizer ?? null) !== null
+
 /** The window a series is read in: everything up to the horizon. */
 const windowAt = (now: Date) => ({ from: new Date(0), to: new Date(now.getTime() + MEETING_HORIZON_DAYS * DAY_MS) })
 
@@ -102,15 +117,21 @@ export function meetingSourceIds(root: EventRow, overrides: readonly EventRow[],
 export function meetingReports(source: MeetingSource, members: ReadonlyMap<string, CalendarMember>, now: Date): InteractionReport[] {
   const { root, attendees, invitation } = source
   if (invitation?.cancelled) return []
+  // The owner declined the provider's meeting: they did not meet.
+  if (pulled(root) && root.syncOwnerRsvp === 'declined') return []
   const owner = members.get(root.ownerId)
   const ownerAddress = owner ? normalizeInteractionAddress(owner.email) : null
-  const organizer = invitation ? normalizeInteractionAddress(invitation.organizer) : ownerAddress
+  const organizer = invitation
+    ? normalizeInteractionAddress(invitation.organizer)
+    : root.syncOrganizer
+      ? normalizeInteractionAddress(root.syncOrganizer)
+      : ownerAddress
   const guests: string[] = []
   const addGuest = (address: string | null) => {
     if (address !== null && address !== organizer && !guests.includes(address)) guests.push(address)
   }
-  // Accepting an invitation makes the owner one of its guests.
-  if (invitation) addGuest(ownerAddress)
+  // Accepting an invitation, or a provider's meeting someone else organises, makes the owner one of its guests.
+  if (invitation || root.syncOrganizer) addGuest(ownerAddress)
   for (const a of attendees) {
     if (a.rsvp === 'declined') continue
     if (a.memberId !== null) {
@@ -123,7 +144,13 @@ export function meetingReports(source: MeetingSource, members: ReadonlyMap<strin
     ...guests.map((address) => ({ address, role: 'guest' as const })),
   ]
   if (!participants.some((p) => p.address !== ownerAddress)) return []
-  const uid = invitation ? (invitation.recurrenceId === '' ? invitation.uid : `${invitation.uid}#${invitation.recurrenceId}`) : root.id
+  const uid = invitation
+    ? invitation.recurrenceId === ''
+      ? invitation.uid
+      : `${invitation.uid}#${invitation.recurrenceId}`
+    : pulled(root) && root.syncIcalUid
+      ? root.syncIcalUid
+      : root.id
   return slotsOf(root, source.overrides, now)
     .filter((s) => !s.cancelled)
     .map((s) => ({
@@ -142,7 +169,7 @@ export function meetingReports(source: MeetingSource, members: ReadonlyMap<strin
 export type MeetingLedger = Pick<ModuleInteractions, 'report' | 'withdraw' | 'isOptedOut'>
 
 export type MeetingReporterDeps = {
-  store: Pick<CalendarStore, 'getEvent' | 'attendees' | 'overrides' | 'scanEvents'>
+  store: Pick<CalendarStore, 'getEvent' | 'attendees' | 'overrides' | 'scanEvents' | 'scanSeries'>
   members: () => Promise<CalendarMember[]>
   /** The invitation by mail an event accepted from one was made or moved by; null for any other. */
   invitationOf: (event: EventRow) => Promise<MeetingInvitation | null>
@@ -162,6 +189,12 @@ export type MeetingReporter = {
   withdraw(ids: readonly string[]): Promise<void>
   /** Every event once (`memberUserId` set: only that member's own calendar); counts by kind. */
   backfill: InteractionsBackfill
+  /**
+   * Carries every repeating meeting still running on to the horizon: reports its occurrences from
+   * now on (those the year ahead reached since it was last reported are among them; reporting the
+   * others again changes nothing). Flagged as history: a meeting a year away wakes no one.
+   */
+  carryOn(): Promise<{ series: number; reported: number }>
 }
 
 const inBatches = async <T>(list: readonly T[], run: (batch: T[]) => Promise<unknown>) => {
@@ -205,9 +238,11 @@ export function meetingReporter(deps: MeetingReporterDeps): MeetingReporter {
         return { reported: 0, withdrawn: gone.length }
       }
       const source = await sourceOf(root)
-      // No guest and no invitation: no one but the owner, so the directory is not read.
+      // No guest, no invitation, no one else organising: no one but the owner, so the directory is not read.
       const reports: InteractionReport[] =
-        source.attendees.length === 0 && source.invitation === null ? [] : meetingReports(source, await membersById(), now)
+        source.attendees.length === 0 && source.invitation === null && (root.syncOrganizer ?? null) === null
+          ? []
+          : meetingReports(source, await membersById(), now)
       const kept = new Set(reports.map((r) => r.sourceId))
       const gone = [...new Set(before ?? meetingSourceIds(root, source.overrides, now))].filter((id) => !kept.has(id))
       await inBatches(reports, (batch) => deps.ledger.report(batch))
@@ -238,8 +273,8 @@ export function meetingReporter(deps: MeetingReporterDeps): MeetingReporter {
           // A member who keeps their calendar out: nothing of it would be stored, so it is not read.
           if (await keptOut(root.ownerId)) continue
           const own = guests.filter((g) => g.eventId === root.id)
-          // No guest and no invitation: no one but the owner.
-          if (own.length === 0 && root.source !== 'email_proposal') continue
+          // No guest, no invitation, no one else organising: no one but the owner.
+          if (own.length === 0 && !othersBeyondGuests(root)) continue
           const source = await sourceOf(root, own)
           pending.push(...meetingReports(source, members, now))
           if (pending.length >= MEETING_LEDGER_BATCH) await flush()
@@ -250,7 +285,64 @@ export function meetingReporter(deps: MeetingReporterDeps): MeetingReporter {
       await flush()
       return { meeting: reported }
     },
+    async carryOn() {
+      const now = nowOf()
+      let members: Map<string, CalendarMember> | null = null
+      const optedOut = new Map<string, boolean>()
+      const keptOut = async (ownerId: string) => {
+        if (!optedOut.has(ownerId)) optedOut.set(ownerId, await deps.ledger.isOptedOut(ownerId))
+        return optedOut.get(ownerId)!
+      }
+      let series = 0
+      let reported = 0
+      let pending: InteractionReport[] = []
+      const flush = async () => {
+        await inBatches(pending, (batch) => deps.ledger.report(batch, { backfill: true }))
+        reported += pending.length
+        pending = []
+      }
+      for (let after: string | null = null; ; ) {
+        // Series that still run after now: only they have occurrences the year ahead reaches.
+        const page = await deps.store.scanSeries(now, after, MEETING_LEDGER_BATCH)
+        if (page.length === 0) break
+        const guests = await deps.store.attendees(page.map((e) => e.id))
+        for (const root of page) {
+          const own = guests.filter((g) => g.eventId === root.id)
+          if (own.length === 0 && !othersBeyondGuests(root)) continue
+          if (await keptOut(root.ownerId)) continue
+          members ??= await membersById()
+          const ahead = meetingReports(await sourceOf(root, own), members, now).filter((r) => r.occurredAt.getTime() >= now.getTime())
+          if (ahead.length === 0) continue
+          series++
+          pending.push(...ahead)
+          if (pending.length >= MEETING_LEDGER_BATCH) await flush()
+        }
+        after = page.at(-1)!.id
+        if (page.length < MEETING_LEDGER_BATCH) break
+      }
+      await flush()
+      return { series, reported }
+    },
   }
+}
+
+/** The ledger's daily pass (meetingHorizonPass): its name in calendar_passes and how often it runs. */
+export const MEETING_HORIZON_PASS = 'meetings.horizon'
+export const MEETING_HORIZON_PASS_EVERY_MS = DAY_MS
+
+/**
+ * The daily pass that keeps every running series' report window a year ahead without an edit
+ * (after the sync pass on the module tick, sync/live.ts): claimed in calendar_passes first (a lease
+ * across processes: one run per day, however many processes tick), then carryOn. Null when another
+ * run had it within the day.
+ */
+export async function meetingHorizonPass(d: {
+  store: Pick<CalendarStore, 'claimPass'>
+  reporter: Pick<MeetingReporter, 'carryOn'>
+  now: Date
+}): Promise<{ series: number; reported: number } | null> {
+  if (!(await d.store.claimPass(MEETING_HORIZON_PASS, d.now, MEETING_HORIZON_PASS_EVERY_MS))) return null
+  return d.reporter.carryOn()
 }
 
 // ── reporting stores ──────────────────────────────────────────────────────────
@@ -259,10 +351,13 @@ export type LedgerLog = (message: string, fields: Record<string, unknown>) => vo
 
 const defaultLog: LedgerLog = (message, fields) => console.error(message, fields)
 
-/** The event fields a report depends on (time, status, repetition); a change of anything else reports nothing. */
-const TIMING_FIELDS = ['startsAt', 'endsAt', 'timeZone', 'allDay', 'status', 'rrule', 'exdates'] as const
+/**
+ * The event fields a report depends on (time, status, repetition; for a provider's meeting its
+ * organiser, UID and the owner's answer); a change of anything else reports nothing.
+ */
+const REPORT_FIELDS = ['startsAt', 'endsAt', 'timeZone', 'allDay', 'status', 'rrule', 'exdates', 'syncOrganizer', 'syncIcalUid', 'syncOwnerRsvp'] as const
 
-const touchesTiming = (patch: EventPatch | SyncEventPatch) => TIMING_FIELDS.some((f) => f in patch && (patch as Record<string, unknown>)[f] !== undefined)
+const touchesReport = (patch: EventPatch | SyncEventPatch) => REPORT_FIELDS.some((f) => f in patch && (patch as Record<string, unknown>)[f] !== undefined)
 
 /**
  * A ledger failure never undoes the event: it is logged loudly with ids (never addresses or titles)
@@ -315,7 +410,7 @@ export function reportingCalendarStore(store: CalendarStore, reporter: Pick<Meet
       await g.refresh(row.recurrenceId ?? row.id, [])
     },
     async updateEvent(id, patch) {
-      if (!touchesTiming(patch)) return store.updateEvent(id, patch)
+      if (!touchesReport(patch)) return store.updateEvent(id, patch)
       const before = await g.before(id)
       await store.updateEvent(id, patch)
       await g.refresh(id, before)
@@ -336,17 +431,26 @@ export function reportingCalendarStore(store: CalendarStore, reporter: Pick<Meet
   }
 }
 
-/** Calendar sync's store (Google / Microsoft, sync/engine.ts), reporting the same way: a pulled change, a pulled delete. */
+/**
+ * Calendar sync's store (Google / Microsoft, sync/engine.ts), reporting the same way: a pulled event
+ * (with its guests), a pulled change, a change of its guests, a pulled delete.
+ */
 export function reportingSyncStore(store: SyncStore, reporter: Pick<MeetingReporter, 'sourceIds' | 'refresh' | 'withdraw'>, log: LedgerLog = defaultLog): SyncStore {
   const g = guard(reporter, log)
   return {
     ...store,
-    async insertEvent(row) {
-      await store.insertEvent(row)
+    async insertEvent(row, guests) {
+      await store.insertEvent(row, guests)
       await g.refresh(row.recurrenceId ?? row.id, [])
     },
+    async replacePulledGuests(eventId, guests) {
+      const changed = await store.replacePulledGuests(eventId, guests)
+      // Guests change no id: what the event may hold now is what it may have held before.
+      if (changed) await g.refresh(eventId)
+      return changed
+    },
     async updateEvent(id, patch) {
-      if (!touchesTiming(patch)) return store.updateEvent(id, patch)
+      if (!touchesReport(patch)) return store.updateEvent(id, patch)
       const before = await g.before(id)
       await store.updateEvent(id, patch)
       await g.refresh(id, before)

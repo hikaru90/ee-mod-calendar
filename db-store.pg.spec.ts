@@ -6,12 +6,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { CalendarDb } from './db'
 import * as schema from './schema'
 import { dbCalendarStore } from './db-store'
+import { applyCalendarMigrations } from './pg-test-migrations'
+import { dbSyncStore } from './sync/db-store'
 import { createEvent, deleteEvent, freeBusy, listCalendar, updateEvent, type CalendarDeps } from './service'
 import { privacyView } from './test-fixtures'
 
 /**
  * The DB store against real Postgres (the test DB, :5433). Needs DATABASE_URL
- * with migrations applied (0138); skipped without it. Member ids carry a
+ * with the core's migrations applied (0138); this repo's own are applied here
+ * (pg-test-migrations.ts). Skipped without it. Member ids carry a
  * per-run tag so parallel runs never see each other's events.
  */
 
@@ -26,14 +29,17 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
   const cara = `${run}-cara`
   const dan = `${run}-dan`
 
-  beforeAll(() => {
+  beforeAll(async () => {
     sql = postgres(url!, { prepare: false, max: 2, onnotice: () => {} })
     db = drizzle(sql, { schema })
+    // This repo's migrations on the core's tables (module migration 0001: guests read from a provider, passes).
+    await applyCalendarMigrations(sql)
   })
 
   afterAll(async () => {
     await sql`delete from calendar_events where owner_id in (${ana}, ${ben})`
     await sql`delete from calendar_preferences where member_id in (${ana}, ${ben}, ${cara}, ${dan})`
+    await sql`delete from calendar_passes where name = ${run}`
     await sql.end()
   })
 
@@ -92,6 +98,7 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
       name: 'Mara',
       role: 'required',
       rsvp: 'needs_action',
+      origin: 'local',
       createdAt: new Date(),
       updatedAt: new Date(),
     }
@@ -219,5 +226,53 @@ describe.skipIf(!url)('calendar store (Postgres)', () => {
     await store.deleteEvent(e.id)
     const [{ n }] = await sql`select count(*)::int as n from calendar_reminders_sent where event_id = ${e.id}`
     expect(n).toBe(0)
+  })
+
+  it('a pulled event keeps the provider’s guests (origin sync) apart from the ones added here; the same list writes nothing', async () => {
+    const sync = dbSyncStore(db)
+    const store = dbCalendarStore(db)
+    const e = row({ source: 'google', externalId: `g-${run}`, syncOrganizer: 'mara@northwind.example', syncIcalUid: `${run}@google.com`, syncOwnerRsvp: 'tentative' })
+    const mara = { email: 'mara@northwind.example', name: 'Mara Voss', role: 'required' as const, rsvp: 'accepted' as const }
+    await sync.insertEvent(e, [mara, { ...mara }])
+    expect(await store.getEvent(e.id)).toMatchObject({ syncOrganizer: 'mara@northwind.example', syncIcalUid: `${run}@google.com`, syncOwnerRsvp: 'tentative' })
+    expect(await store.attendees([e.id])).toMatchObject([{ email: 'mara@northwind.example', origin: 'sync' }])
+    expect(await sync.replacePulledGuests(e.id, [mara])).toBe(false)
+
+    const at = new Date()
+    await store.replaceAttendees(e.id, [
+      ...(await store.attendees([e.id])),
+      { id: randomUUID(), eventId: e.id, memberId: null, email: 'boss@acme.example', name: null, role: 'required', rsvp: 'needs_action', origin: 'local', createdAt: at, updatedAt: at },
+    ])
+    const li = { email: 'li@northwind.example', name: null, role: 'optional' as const, rsvp: 'needs_action' as const }
+    expect(await sync.replacePulledGuests(e.id, [li, { email: 'boss@acme.example', name: 'Boss', role: 'required', rsvp: 'accepted' }])).toBe(true)
+    const after = (await store.attendees([e.id])).map((g) => [g.email, g.origin, g.rsvp]).sort()
+    expect(after).toEqual([
+      ['boss@acme.example', 'local', 'needs_action'],
+      ['li@northwind.example', 'sync', 'needs_action'],
+    ])
+    await store.deleteEvent(e.id)
+  })
+
+  it('lists the series still running after a time; a pass is claimed once per period', async () => {
+    const store = dbCalendarStore(db)
+    const open = row({ rrule: 'FREQ=WEEKLY' })
+    const ended = row({ rrule: 'FREQ=DAILY;COUNT=2', recurrenceEndsAt: new Date('2026-11-17T10:00:00Z') })
+    await store.insertEvent(open, [])
+    await store.insertEvent(ended, [])
+    await store.insertEvent(row(), [])
+    const seen: string[] = []
+    for (let after: string | null = null; ; ) {
+      const page = await store.scanSeries(new Date('2026-12-01T00:00:00Z'), after, 500)
+      seen.push(...page.map((e) => e.id))
+      if (page.length < 500) break
+      after = page.at(-1)!.id
+    }
+    expect(seen).toContain(open.id)
+    expect(seen).not.toContain(ended.id)
+
+    const t0 = new Date('2026-12-01T03:00:00Z')
+    expect(await store.claimPass(run, t0, 86_400_000)).toBe(true)
+    expect(await store.claimPass(run, new Date(t0.getTime() + 3_600_000), 86_400_000)).toBe(false)
+    expect(await store.claimPass(run, new Date(t0.getTime() + 86_400_000), 86_400_000)).toBe(true)
   })
 })

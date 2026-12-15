@@ -27,6 +27,17 @@ import {
  *
  * v1 scope: only events that don't repeat are pushed (a local series or one changed instance stays
  * local); repeating events from the provider arrive as their occurrences, each a plain event.
+ *
+ * Guests: a pulled event brings who it is with (its organiser, its guests without rooms and without
+ * the owner, the owner's answer, its iCalendar UID), stored as guests of origin `sync` — never
+ * through the calendar service, so nothing is mailed, and Calendar never mails them later either
+ * (service.ts `mailable`). Guests are not pushed: the provider's list is the provider's, and a pull
+ * puts it back as it is there (the guests the owner added here stay).
+ *
+ * Guest resync (module migration 0001): events synced before guests were read have none, and an
+ * incremental read never brings an unchanged event again. A connection marked `pending` starts one
+ * full read on its next pass; while it is `reading`, a pulled copy is applied even when its etag is
+ * held (it is otherwise skipped as our own echo); the read's last page ends it.
  */
 
 export const MAX_PAGES = 5
@@ -108,7 +119,7 @@ async function logConflict(d: SyncDeps, c: ConnectionRow, local: SyncedEventRow 
   })
 }
 
-/** Writes a provider event into the local copy (insert or overwrite). */
+/** Writes a provider event into the local copy (insert or overwrite), with its pulled guests. */
 async function applyRemote(d: SyncDeps, c: ConnectionRow, r: RemoteEvent, local: SyncedEventRow | null): Promise<void> {
   const at = nowOf(d)
   const fields = {
@@ -122,10 +133,14 @@ async function applyRemote(d: SyncDeps, c: ConnectionRow, r: RemoteEvent, local:
     status: r.status,
     syncEtag: r.etag,
     syncRemoteUpdatedAt: r.updatedAt,
+    syncOrganizer: r.organizer,
+    syncIcalUid: r.icalUid,
+    syncOwnerRsvp: r.ownerRsvp,
   }
   if (local) {
     // Keep the member's own visibility choice for an event they already have.
     await d.store.updateEvent(local.id, { ...fields, ...(local.source === c.provider ? { etag: r.etag } : {}), updatedAt: r.updatedAt ?? at })
+    await d.store.replacePulledGuests(local.id, r.guests)
     return
   }
   await d.store.insertEvent({
@@ -147,7 +162,7 @@ async function applyRemote(d: SyncDeps, c: ConnectionRow, r: RemoteEvent, local:
     updatedAt: r.updatedAt ?? at,
     syncConnectionId: c.id,
     syncExternalId: r.externalId,
-  })
+  }, r.guests)
 }
 
 async function pushOne(d: SyncDeps, c: ConnectionRow, api: ProviderApi, token: string, o: OutboxRow, ctx: PullContext): Promise<void> {
@@ -194,9 +209,10 @@ async function pushOne(d: SyncDeps, c: ConnectionRow, api: ProviderApi, token: s
   }
 }
 
-async function pullOne(d: SyncDeps, c: ConnectionRow, r: RemoteEvent): Promise<void> {
+/** `resync`: the guest resync's full read is under way (a copy whose etag is held is applied too). */
+async function pullOne(d: SyncDeps, c: ConnectionRow, r: RemoteEvent, resync: boolean): Promise<void> {
   const local = await d.store.eventBySync(c.id, r.externalId)
-  if (local && local.syncEtag !== null && local.syncEtag === r.etag) return // our own write, echoed back
+  if (!resync && local && local.syncEtag !== null && local.syncEtag === r.etag) return // our own write, echoed back
   const pending = local ? await d.store.pendingFor(c.id, local.id) : []
   if (r.deleted) {
     if (!local) return
@@ -226,13 +242,19 @@ export async function syncConnection(d: SyncDeps, c: ConnectionRow): Promise<Con
   try {
     const api = apiOf(d, c.provider)
     const token = await accessToken(d, c)
-    const ctx: PullContext = { zone: await d.zoneOf(c.memberId), now: at }
+    const ctx: PullContext = { zone: await d.zoneOf(c.memberId), now: at, account: c.accountEmail?.trim().toLowerCase() || null }
     const box = await d.store.outbox(c.id, MAX_OUTBOX)
     for (const o of box) {
       await pushOne(d, c, api, token, o, ctx)
       await d.store.dropOutbox([o.id])
     }
     let cursor = parseCursor(c.syncCursor)
+    const resync = c.guestsResync !== null
+    if (c.guestsResync === 'pending') {
+      // The guest resync starts: one full read from the window's start.
+      cursor = null
+      await d.store.updateConnection(c.id, { syncCursor: null, guestsResync: 'reading', updatedAt: nowOf(d) })
+    }
     let pulled = 0
     let done = false
     for (let page = 0; page < MAX_PAGES && !done; page += 1) {
@@ -245,10 +267,11 @@ export async function syncConnection(d: SyncDeps, c: ConnectionRow): Promise<Con
         await d.store.updateConnection(c.id, { syncCursor: null, updatedAt: nowOf(d) })
         continue
       }
-      for (const r of result.events) await pullOne(d, c, r)
+      for (const r of result.events) await pullOne(d, c, r, resync)
       pulled += result.events.length
       cursor = result.next
-      await d.store.updateConnection(c.id, { syncCursor: JSON.stringify(cursor), updatedAt: nowOf(d) })
+      // The full read's last page: every event in the window had its guests read.
+      await d.store.updateConnection(c.id, { syncCursor: JSON.stringify(cursor), ...(resync && result.done ? { guestsResync: null } : {}), updatedAt: nowOf(d) })
       done = result.done
     }
     await d.store.updateConnection(c.id, { status: 'active', lastSyncAt: nowOf(d), lastError: null, updatedAt: nowOf(d) })
