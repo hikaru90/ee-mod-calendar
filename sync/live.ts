@@ -22,9 +22,12 @@ export function syncDeps(): Promise<ConnectionsDeps> {
     const { calendarOAuth } = await import('./oauth-client')
     const { importLegacyTokens } = await import('./connections')
     const { timeZoneFor } = await import('../live')
+    const { reportingSyncStore } = await import('../meetings')
+    const { liveMeetingReporter } = await import('../meetings-live')
     const events = auditOf(ctx)
     const audit: ConnectionsDeps['audit'] = ({ type, principalId, payload }) => events.emit({ type, principalId, payload })
-    const store = dbSyncStore(calendarDb(ctx))
+    // A pulled change or delete is reported to the core's interaction ledger like a local one (meetings.ts).
+    const store = reportingSyncStore(dbSyncStore(calendarDb(ctx)), liveMeetingReporter())
     const deps: ConnectionsDeps = {
       store,
       oauth: calendarOAuth(),

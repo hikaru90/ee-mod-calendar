@@ -84,6 +84,11 @@ export type CalendarStore = {
   /** The changed instances of a series. */
   overrides(seriesId: string): Promise<EventRow[]>
   /**
+   * Events and series (no changed instances) by id after `afterId`, at most `limit`; `ownerId` set:
+   * only that member's own (the interaction ledger's backfill pages through them).
+   */
+  scanEvents(ownerId: string | null, afterId: string | null, limit: number): Promise<EventRow[]>
+  /**
    * Everything that may put time on these members' calendars in [from, to):
    * events they own or are a member guest of (a changed instance counts
    * through its series' guests) — single events overlapping the range,

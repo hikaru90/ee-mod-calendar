@@ -740,6 +740,10 @@ export type CoreApiTools = {
   }
   "calendar.add_call": {
     input: {
+      "agenda"?: Array<{
+        "planned_minutes"?: number
+        "title": string
+      }>
       "call_id"?: string
       "external_url"?: string
       "id": string
@@ -783,6 +787,10 @@ export type CoreApiTools = {
   }
   "calendar.create_event": {
     input: {
+      "agenda"?: Array<{
+        "planned_minutes"?: number
+        "title": string
+      }>
       "all_day": boolean
       "attendees"?: Array<({
         "member_id": string

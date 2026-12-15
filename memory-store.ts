@@ -66,6 +66,13 @@ export function memoryCalendarStore(): CalendarStore & {
     async overrides(seriesId) {
       return [...events.values()].filter((e) => e.recurrenceId === seriesId).map(copy)
     },
+    async scanEvents(ownerId, afterId, limit) {
+      return [...events.values()]
+        .filter((e) => e.recurrenceId === null && (ownerId === null || e.ownerId === ownerId) && (afterId === null || e.id > afterId))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .slice(0, limit)
+        .map(copy)
+    },
     async inRange(memberIds, from, to) {
       const ids = new Set(memberIds)
       const out = new Map<string, EventRow>()

@@ -81,6 +81,7 @@ export async function receiveInvitation(d: ReceiveDeps, job: { userId: string; m
   const row = await settle(d, job.userId, mail, inv)
   if (!row) return 'quiet'
   if (row.messageId === mail.messageId && (mail.mailbox.kind === 'personal' || row.kind === 'cancelled')) await propose(d, row, mail, inv)
+  await reportAccepted(d, row)
   if (row.pushedAt !== null || isOver(row, now(d))) return 'quiet'
   if (!(await d.invites.claimPush(row.id, row.changedAt, now(d)))) return 'quiet'
   try {
@@ -91,6 +92,19 @@ export async function receiveInvitation(d: ReceiveDeps, job: { userId: string; m
     throw err
   }
   return 'told'
+}
+
+/**
+ * The interaction ledger (meetings.ts): the event accepted from this invitation is reported anew —
+ * withdrawn when its organiser cancelled it, reported again when they invite again.
+ */
+async function reportAccepted(d: InviteDeps, row: InviteRow): Promise<void> {
+  if (!d.calendar.meetings) return
+  const current = await d.invites.get(row.memberId, row.uid, row.recurrenceId)
+  if (!current?.proposalId) return
+  const proposal = await d.proposals.get(current.proposalId)
+  const eventId = proposal?.eventId ?? proposal?.replacesEventId ?? null
+  if (eventId !== null) await d.calendar.meetings.refresh(eventId)
 }
 
 /** Brings the person's row to this mail's version; null when the mail is older than what they know. */

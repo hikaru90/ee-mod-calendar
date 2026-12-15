@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { InvitationMailRef } from 'eigen-sdk/official'
+import { memoryInteractions } from 'eigen-sdk/official/test-kernel'
 import { memoryInviteStore } from './invite-store'
 import { inviteItems, receiveInvitation, type ReceiveDeps } from './invites'
 import { memoryProposalStore } from './proposal-store'
 import { acceptProposal, dismissProposal, openProposals, InvitationNotSent, type InvitationMail, type ProposalDeps } from './proposals'
+import { invitationOfEvent, meetingReporter, meetingsHook, reportingCalendarStore } from './meetings'
 import { listCalendar } from './service'
 import { fixture, user } from './test-fixtures'
 
@@ -61,7 +63,7 @@ function setup() {
     return receiveInvitation(d, { userId: who, messageId: id(n) })
   }
   const events = () => listCalendar(f.deps, user('ana'), { from: '2026-11-16T00:00:00Z', to: '2026-11-30T00:00:00Z' })
-  return { d, pd, arrive, pushes, logs, sent, mails, proposals, events, breakPush: (b: boolean) => (broken = b) }
+  return { d, pd, arrive, pushes, logs, sent, mails, proposals, invites, events, breakPush: (b: boolean) => (broken = b) }
 }
 const LATER = '20261120T090000Z/20261120T100000Z'
 const mailUrl = (n: number, box = 'own-box') => `/m/email/inbox?box=${box}&m=${id(n)}`
@@ -212,5 +214,71 @@ describe('an invitation arrives by mail', () => {
     expect(await s.arrive(3, { at: 'soon/later' })).toBe('none')
     expect(s.logs).toEqual(['[calendar] an invitation in a received mail could not be read'])
     expect(s.pushes).toEqual([])
+  })
+})
+
+describe('the interaction ledger', () => {
+  /** The calendar reporting its meetings (meetings.ts) over the same in-memory stores. */
+  function reporting() {
+    const s = setup()
+    const host = memoryInteractions()
+    const calendar = s.d.calendar
+    const reporter = meetingReporter({
+      store: calendar.store,
+      members: calendar.members,
+      invitationOf: (event) => invitationOfEvent({ proposals: s.proposals, invites: s.invites }, event),
+      ledger: {
+        report: (reports, options) => host.report('calendar', reports, options),
+        withdraw: (ids) => host.withdraw('calendar', ids),
+        isOptedOut: (userId) => host.isOptedOut(userId),
+      },
+      now: () => new Date('2026-11-12T09:00:00Z'),
+    })
+    calendar.store = reportingCalendarStore(calendar.store, reporter)
+    calendar.meetings = meetingsHook(reporter)
+    return { ...s, held: () => [...host.rows.values()] }
+  }
+
+  it('an accepted invitation is a meeting its organiser organised (its UID the exchange); a new time moves it', async () => {
+    const s = reporting()
+    await s.arrive(1)
+    expect(s.held()).toEqual([])
+    await acceptProposal(s.pd, user('ana'), (await openProposals(s.pd, user('ana')))[0].id)
+    expect(s.held()).toEqual([
+      expect.objectContaining({
+        sourceKind: 'meeting',
+        direction: 'meeting',
+        occurredAt: new Date('2026-11-19T14:00:00Z'),
+        memberUserId: 'ana',
+        via: 'ana@example.com',
+        exchangeId: 'u-1',
+        participants: [
+          { address: 'mara@sender.example', role: 'from' },
+          { address: 'ana@example.com', role: 'guest' },
+        ],
+      }),
+    ])
+    await s.arrive(2, { seq: 1, at: LATER })
+    await acceptProposal(s.pd, user('ana'), (await openProposals(s.pd, user('ana')))[0].id)
+    expect(s.held().map((r) => [r.occurredAt.toISOString(), r.exchangeId])).toEqual([['2026-11-20T09:00:00.000Z', 'u-1']])
+  })
+
+  it('its organiser cancelling it withdraws it (the event stays); inviting again reports it again', async () => {
+    const s = reporting()
+    await s.arrive(1)
+    await acceptProposal(s.pd, user('ana'), (await openProposals(s.pd, user('ana')))[0].id)
+    expect(s.held()).toHaveLength(1)
+    await s.arrive(2, { method: 'CANCEL', seq: 1 })
+    expect(s.held()).toEqual([])
+    expect((await s.events()).length).toBe(1)
+    await s.arrive(3, { seq: 2 })
+    expect(s.held()).toHaveLength(1)
+  })
+
+  it('an invitation dismissed is no meeting', async () => {
+    const s = reporting()
+    await s.arrive(1)
+    await dismissProposal(s.pd, user('ana'), (await openProposals(s.pd, user('ana')))[0].id)
+    expect(s.held()).toEqual([])
   })
 })

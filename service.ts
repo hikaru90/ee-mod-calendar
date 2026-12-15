@@ -1,4 +1,5 @@
 import type { CalendarCallsPort } from './event-calls'
+import type { CalendarMeetingsHook } from './meetings'
 import type { AttendeeRow, CalendarStore, EventPatch, EventRow } from './store'
 import { randomUUID } from 'node:crypto'
 import type { MemberRole, ModulePrivacyView } from 'eigen-sdk/official'
@@ -76,6 +77,11 @@ export type CalendarDeps = {
    * deleted, so the change goes to their connected Google / Microsoft calendar (sync/engine.ts).
    */
   sync?: CalendarSyncHook
+  /**
+   * The interaction ledger (meetings.ts): the store reports every change it makes; this reports an
+   * event again after a change outside it (an accepted invitation its organiser cancelled).
+   */
+  meetings?: CalendarMeetingsHook
   now?: () => Date
   newId?: () => string
 }

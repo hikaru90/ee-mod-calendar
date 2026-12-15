@@ -53,6 +53,8 @@ export type ProposalStore = {
   /** Back to open (an accept whose event or invitation failed). */
   reopen(id: string): Promise<void>
   setEvent(id: string, eventId: string): Promise<void>
+  /** The proposals that made or moved this event (accepted, or a moved invitation still open), newest first. */
+  forEvent(eventId: string): Promise<ProposalRow[]>
 }
 
 export function memoryProposalStore(): ProposalStore & { rows: Map<string, ProposalRow> } {
@@ -94,6 +96,12 @@ export function memoryProposalStore(): ProposalStore & { rows: Map<string, Propo
       const r = rows.get(id)
       if (!r) throw new Error(`calendar proposal ${id} not found`)
       rows.set(id, { ...r, eventId })
+    },
+    async forEvent(eventId) {
+      return [...rows.values()]
+        .filter((r) => r.eventId === eventId || r.replacesEventId === eventId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+        .map(copy)
     },
   }
 }

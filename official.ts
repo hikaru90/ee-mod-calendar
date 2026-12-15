@@ -10,12 +10,14 @@
 // call set up in it, wish 1f63200c), `calendar.invites` (the bell's invitations received by mail) and
 // `calendar.booking-pages` (the security check's public booking pages). It uses Calls'
 // `calls.scheduler` and Email's `email.personal-mail`.
-// start() provides the mail-reading job's handler to the core's job queue and the calendar-sync module
-// tick; stop() takes them back.
+// start() provides the mail-reading job's handler to the core's job queue, the calendar-sync module
+// tick and its part of interactions.backfill (meetings to the core's interaction ledger, meetings.ts);
+// stop() takes them back.
 import {
   defineOfficialModule,
   directoryOf,
   hubServices,
+  interactionsOf,
   jobsOf,
   oauthKeptOf,
   type CalendarBookingPages,
@@ -33,6 +35,7 @@ import { createCalendarTools } from './tools'
 
 let unprovide: (() => void) | null = null
 let unprovideTick: (() => void) | null = null
+let unprovideBackfill: (() => void) | null = null
 
 function ports(): Record<string, unknown> {
   const mailScan: CalendarMailScan = {
@@ -75,6 +78,8 @@ export default defineOfficialModule({
   start: (ctx: OfficialModuleContext) => {
     // Google / Microsoft calendar sync (K5/K6): a bounded pass in the background, polled every few minutes.
     unprovideTick = hubServices(ctx).background.provideTick(async () => (await import('./sync/live')).calendarSyncTick())
+    // The interaction ledger (meetings.ts): interactions.backfill reports every meeting already in a calendar.
+    unprovideBackfill = interactionsOf(ctx).provideBackfill(async (scope) => (await import('./meetings-live')).calendarInteractionsBackfill(scope))
     unprovide = jobsOf(ctx).provideHandler(CALENDAR_MAIL_PROPOSAL_JOB, async (job) => {
       if (typeof job.userId !== 'string') throw new Error(`${CALENDAR_MAIL_PROPOSAL_JOB} job without its person (userId)`)
       await (await import('./mail-live')).processCalendarMailProposalJob({
@@ -88,6 +93,8 @@ export default defineOfficialModule({
     unprovide = null
     unprovideTick?.()
     unprovideTick = null
+    unprovideBackfill?.()
+    unprovideBackfill = null
   },
   lifecycle: {
     // A member left: their attendee rows on colleagues' events keep the slot but no longer name them

@@ -10,7 +10,8 @@ import { dbCalendarStore } from './db-store'
  * R1, R3): the DB store on the module's own connection (ctx.data.db(), schema mod_calendar; no RLS,
  * the service decides who sees what), company roles from core auth, members from the directory,
  * kernel events with the person who caused them, Calls for a call on an event (its port
- * `calls.scheduler`). Imported lazily, so loading the module touches no database.
+ * `calls.scheduler`), the core's interaction ledger for meetings (meetings-live.ts). Imported lazily,
+ * so loading the module touches no database.
  */
 
 let depsPromise: Promise<CalendarDeps> | null = null
@@ -20,9 +21,13 @@ export function calendarDeps(): Promise<CalendarDeps> {
     const ctx = calendarContext()
     const { liveCalendarCalls } = await import('./calls-live')
     const { syncHook } = await import('./sync/live')
+    const { liveMeetingReporter } = await import('./meetings-live')
+    const { meetingsHook, reportingCalendarStore } = await import('./meetings')
     const audit = auditOf(ctx)
+    const meetings = liveMeetingReporter()
     return {
-      store: dbCalendarStore(calendarDb(ctx)),
+      // Every change of an event is reported to the core's interaction ledger (meetings.ts).
+      store: reportingCalendarStore(dbCalendarStore(calendarDb(ctx)), meetings),
       members: () => directoryOf(ctx).members(),
       roleOf: (userId) => authOf(ctx).roleOf(userId),
       // Privacy mode: how people read to the viewer (names on events, pickers, availability).
@@ -31,6 +36,7 @@ export function calendarDeps(): Promise<CalendarDeps> {
       calls: liveCalendarCalls(),
       // A member's changes go to their connected Google / Microsoft calendar (K5/K6).
       sync: await syncHook(),
+      meetings: meetingsHook(meetings),
     }
   })().catch((err) => {
     depsPromise = null

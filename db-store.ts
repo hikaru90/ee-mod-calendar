@@ -60,6 +60,21 @@ export function dbCalendarStore(db: CalendarDb): CalendarStore {
       const rows = await db.select().from(calendarEvents).where(eq(calendarEvents.recurrenceId, seriesId)).orderBy(asc(calendarEvents.originalStart))
       return rows.map(toRow)
     },
+    async scanEvents(ownerId, afterId, limit) {
+      const rows = await db
+        .select()
+        .from(calendarEvents)
+        .where(
+          and(
+            isNull(calendarEvents.recurrenceId),
+            ownerId === null ? undefined : eq(calendarEvents.ownerId, ownerId),
+            afterId === null ? undefined : gt(calendarEvents.id, afterId),
+          ),
+        )
+        .orderBy(asc(calendarEvents.id))
+        .limit(limit)
+      return rows.map(toRow)
+    },
     async inRange(memberIds, from, to) {
       if (memberIds.length === 0) return []
       const ids = [...memberIds]
