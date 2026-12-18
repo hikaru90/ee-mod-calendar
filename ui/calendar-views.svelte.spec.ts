@@ -273,7 +273,9 @@ describe('calendar-views.svelte: resizable days in the week', () => {
     // (late in the evening "Running" crossed midnight and showed twice). Date only; timers stay real.
     const real = new Date()
     vi.setSystemTime(new Date(`${real.toISOString().slice(0, 10)}T11:00:00Z`))
-    onTestFinished(() => vi.useRealTimers())
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const now = Date.now()
     const iso = (ms: number) => new Date(ms).toISOString()
     const ended = occ('p', 'Ended', iso(now - 3 * 3600_000), iso(now - 2 * 3600_000))
