@@ -115,6 +115,12 @@ describe('event-dialog.svelte', () => {
     await expect.element(page.getByTestId('event-repeat')).toBeInTheDocument()
     await expect.element(page.getByRole('checkbox', { name: 'Ben Ode' })).toBeChecked()
     expect(posted()).toMatchObject({ id: 's1', occurrenceStart: null, input: { start: '2026-11-02T10:00', rrule: 'FREQ=WEEKLY;BYDAY=MO' } })
+
+    // Wish 0c0b55be: the choice goes back and forth.
+    await page.getByRole('radio', { name: 'This event' }).click()
+    await expect.element(page.getByRole('radio', { name: 'This event' })).toBeChecked()
+    await expect.element(page.getByLabelText('Starts')).toHaveValue('2026-11-16')
+    expect(page.getByTestId('event-repeat').query()).toBeNull()
   })
 
   it('deleting asks first, and names what goes', async () => {

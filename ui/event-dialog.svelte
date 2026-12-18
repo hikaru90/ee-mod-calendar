@@ -155,17 +155,20 @@
         ? m.calendar_dialog_edit_event()
         : m.calendar_dialog_event()
 
-  /** "This event" shows the instance's time, "All events" the series' own. */
+  /**
+   * "This event" shows the instance's time, "All events" the series' own (wish 0c0b55be: a function
+   * binding, so the radios answer through bind:group's own listener — the delegated onchange did not
+   * reach the dialog in the live calendar, and neither choice could be picked).
+   */
   function pickScope(next: 'one' | 'all') {
     scope = next
     const times = next === 'all' && start.series ? start.series : instance
     Object.assign(f, times)
   }
 
-  function toggleDay(day: Weekday, on: boolean) {
-    repeat.days = on
-      ? WEEKDAYS.filter((d) => d === day || repeat.days.includes(d))
-      : repeat.days.filter((d) => d !== day)
+  /** The weekly days, Monday first (bound like the scope radios: bind:group's own listener). */
+  function setDays(next: Weekday[]) {
+    repeat.days = WEEKDAYS.filter((d) => next.includes(d))
   }
 
   const saved =
@@ -354,8 +357,7 @@
                       type="radio"
                       name="scopeChoice"
                       value="one"
-                      checked={scope === 'one'}
-                      onchange={() => pickScope('one')}
+                      bind:group={() => scope, pickScope}
                     />
                     {m.calendar_dialog_scope_one()}
                   </label>
@@ -364,8 +366,7 @@
                       type="radio"
                       name="scopeChoice"
                       value="all"
-                      checked={scope === 'all'}
-                      onchange={() => pickScope('all')}
+                      bind:group={() => scope, pickScope}
                     />
                     {m.calendar_dialog_scope_all()}
                   </label>
@@ -490,8 +491,7 @@
                             type="checkbox"
                             name="repeatDay"
                             value={day}
-                            checked={repeat.days.includes(day)}
-                            onchange={(e) => toggleDay(day, e.currentTarget.checked)}
+                            bind:group={() => repeat.days, setDays}
                             aria-label={WEEKDAY_NAMES[i]()}
                           />
                           {WEEKDAY_MIN[i]()}
