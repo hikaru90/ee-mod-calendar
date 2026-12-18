@@ -1,5 +1,5 @@
 import type { OccurrenceDto } from '../types'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { page, userEvent } from 'vitest/browser'
 import CalendarViews from './calendar-views.svelte'
@@ -269,6 +269,11 @@ describe('calendar-views.svelte: resizable days in the week', () => {
   })
 
   it('ended events are greyed out, the ones still to come (or running) are strong dark tiles', async () => {
+    // Midday in Berlin, so all three stay on one day whatever the clock says when the gate runs
+    // (late in the evening "Running" crossed midnight and showed twice). Date only; timers stay real.
+    const real = new Date()
+    vi.setSystemTime(new Date(`${real.toISOString().slice(0, 10)}T11:00:00Z`))
+    onTestFinished(() => vi.useRealTimers())
     const now = Date.now()
     const iso = (ms: number) => new Date(ms).toISOString()
     const ended = occ('p', 'Ended', iso(now - 3 * 3600_000), iso(now - 2 * 3600_000))
