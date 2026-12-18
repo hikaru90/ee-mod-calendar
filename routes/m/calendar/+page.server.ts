@@ -194,6 +194,20 @@ export const actions = {
       return { action: 'parse' as const, ok: true, parsed: out.event }
     })
   },
+  /**
+   * A past event's call in the dialog (wish: summaries and transcripts in the calendar): its
+   * summary and transcript through calendar.call_notes as the person — Calls decides who reads what.
+   */
+  callNotes: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction({ request, locals }, 'callNotes', 'Reading the summary of an event’s call', async () => {
+      const out = (await asPerson(actor, 'calendar.call_notes', { id: text(form, 'eventId') })) as {
+        notes: import('../../../event-calls').CallNotes
+      }
+      return { action: 'callNotes' as const, ok: true, notes: out.notes }
+    })
+  },
   /** The dialog's Save: a new event, a whole event or series, or one instance of a series. */
   save: async ({ locals, request }) => {
     const actor = personActor(locals.user)

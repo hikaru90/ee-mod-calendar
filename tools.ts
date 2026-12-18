@@ -4,7 +4,7 @@ import { actsAsMember, authOf, toolErrorCode, toolLocale, type ToolContext, type
 import { calendarContext } from './context'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
 import { CalendarError } from './errors'
-import { addCall, createEventWithCall, inviteToCall, removeCall } from './event-calls'
+import { addCall, callNotes, createEventWithCall, inviteToCall, removeCall } from './event-calls'
 import { EVENT_PARSE_LIMITS, liveEventDecide, parseEventText, type EventDecide } from './event-parse'
 import { CALENDAR_MODULE_ID } from './manifest'
 import { acceptProposal, dismissProposal, openProposals, type ProposalDeps } from './proposals'
@@ -561,6 +561,18 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
           ),
         }
       },
+    },
+    {
+      name: 'calendar.call_notes',
+      module: CALENDAR_MODULE_ID,
+      summary:
+        'After an event’s video call: its summary (the call’s shared recap, calls.recap_get) and its transcript with the call’s chat, merged by time (calls.transcript_read), read as the person you work for under Calls’ rules — a part they may not read is `readable: false` (the transcript: only people who joined the call); `recap.text` null: no summary written yet (calls.transcript_summary writes it). For an event that carries a call (event.callId).',
+      auditClass: 'read',
+      inputSchema: eventIdInput,
+      permission: { roles: ['admin', 'member', 'agent'] },
+      handler: async (ctx, input) => ({
+        notes: await callNotes(await deps(), await actorOf(ctx), eventIdInput.parse(input).id),
+      }),
     },
     {
       name: 'calendar.create_event',

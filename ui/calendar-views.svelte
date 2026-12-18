@@ -7,7 +7,7 @@
   import { m } from '../m'
   import { localOf, weekdayOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
-  import { dayItems, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'
+  import { dayItems, isOver, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'
 
   /**
    * The calendar itself, phone-first (375 px): a day as an hour grid, a week
@@ -22,6 +22,10 @@
    * ISO week; a whole week's days can be made wider or narrower by dragging
    * (or arrow-keying) the edges between their heads — remembered in this
    * browser under `columnsKey`; never on a phone's paged week.
+   * Wish (upcoming in black, the past greyed out): the person's events still to come — or running —
+   * are strong dark tiles (the foreground colour, inverted in dark mode); ended ones are muted,
+   * still readable and still open. Past or not is the occurrence's end against now (`now`, kept
+   * current each minute).
    */
   let {
     view,
@@ -61,6 +65,12 @@
   /** Days side by side in a week on a phone (below 640 px). */
   const PHONE_DAYS = 3
   let scroller = $state<HTMLDivElement | null>(null)
+  /** Now, for past vs upcoming; moves on each minute while the calendar is open. */
+  let now = $state(Date.now())
+  onMount(() => {
+    const tick = setInterval(() => (now = Date.now()), 60_000)
+    return () => clearInterval(tick)
+  })
 
   /** A week shows `visible` of its days from `offset` (all of them, except on a phone). `days` may be the work days only. */
   let visible = $state(untrack(() => days.length))
@@ -185,14 +195,20 @@
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
   const chip =
     'block w-full truncate rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  /** Ended (wish: the past greyed out); a running event still counts as upcoming. */
+  const past = (o: OccurrenceDto) => isOver(o, now)
   const tone = (o: OccurrenceDto) =>
     colleague(o)
-      ? 'cursor-default border border-dashed border-border border-l-4 bg-muted/40 text-muted-foreground opacity-80'
+      ? `cursor-default border border-dashed border-border border-l-4 bg-muted/40 text-muted-foreground ${past(o) ? 'opacity-50' : 'opacity-80'}`
       : declined(o)
         ? 'border border-dashed border-border bg-background text-muted-foreground line-through opacity-60'
-        : o.event?.canEdit === false
-        ? 'border border-primary/40 bg-background text-foreground'
-        : 'bg-primary/15 text-foreground hover:bg-primary/25'
+        : past(o)
+          ? o.event?.canEdit === false
+            ? 'border border-border bg-background text-muted-foreground hover:bg-muted/60'
+            : 'bg-muted text-muted-foreground hover:bg-muted/70'
+          : o.event?.canEdit === false
+            ? 'border border-foreground bg-foreground/85 text-background hover:bg-foreground/75'
+            : 'bg-foreground text-background hover:bg-foreground/85'
   /** The colleague's colour on the left edge (inline: one hue per person). */
   const accent = (o: OccurrenceDto) => (colleague(o) ? `border-left-color: hsl(${hueOf(o.ownerId)} 55% 55%);` : '')
   const eventBox = 'absolute overflow-hidden rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -207,7 +223,7 @@
       {#if items.allDay.length > 0}
         <ul class="mb-2 grid gap-1" aria-label={m.calendar_all_day()}>
           {#each items.allDay as o (o.key)}
-            <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} onclick={() => open(o)}>{label(o)} · {m.calendar_all_day()}</button></li>
+            <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-when={past(o) ? 'past' : 'upcoming'} onclick={() => open(o)}>{label(o)} · {m.calendar_all_day()}</button></li>
           {/each}
         </ul>
       {/if}
@@ -228,10 +244,11 @@
               class="{eventBox} {tone(p.item)}"
               style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max((p.height / 60) * HOUR_PX, 20)}px; left: calc(3rem + (100% - 3.25rem) * {p.column / p.columns}); width: calc((100% - 3.25rem) / {p.columns} - 2px)"
               data-testid="calendar-event"
+              data-when={past(p.item) ? 'past' : 'upcoming'}
               onclick={() => open(p.item)}
             >
               <span class="block truncate font-medium">{label(p.item)}</span>
-              <span class="block truncate text-muted-foreground">{span(p.item)}</span>
+              <span class="block truncate opacity-75">{span(p.item)}</span>
             </button>
           {/each}
         </div>
@@ -294,7 +311,7 @@
               {#each shown as day, d (day)}
                 <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
                   {#each allDay[d] as o (o.key)}
-                    <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" onclick={() => open(o)}>{label(o)}</button></li>
+                    <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" data-when={past(o) ? 'past' : 'upcoming'} onclick={() => open(o)}>{label(o)}</button></li>
                   {/each}
                 </ul>
               {/each}
@@ -329,10 +346,11 @@
                   class="{eventBox} {tone(p.item)}"
                   style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max(px, 20)}px; left: {(p.column / p.columns) * 100}%; width: calc({100 / p.columns}% - 2px)"
                   data-testid="calendar-event"
+                  data-when={past(p.item) ? 'past' : 'upcoming'}
                   onclick={() => open(p.item)}
                 >
                   <span class="block truncate font-medium">{label(p.item)}</span>
-                  <span class="block truncate text-muted-foreground {px < 36 ? 'sr-only' : ''}">{span(p.item)}</span>
+                  <span class="block truncate opacity-75 {px < 36 ? 'sr-only' : ''}">{span(p.item)}</span>
                 </button>
               {/each}
             </div>
@@ -380,7 +398,7 @@
               </div>
               <ul class="mt-0.5 grid gap-0.5">
                 {#each list.slice(0, MONTH_CHIPS) as o (o.key)}
-                  <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" onclick={() => open(o)}>{label(o)}</button></li>
+                  <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" data-when={past(o) ? 'past' : 'upcoming'} onclick={() => open(o)}>{label(o)}</button></li>
                 {/each}
               </ul>
               {#if list.length > MONTH_CHIPS}

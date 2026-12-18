@@ -10,6 +10,7 @@
   import { WEEKDAYS, type Weekday } from '../recurrence'
   import { callAgendaPath, CALENDAR_LIMITS, VISIBILITIES, VISIBILITY_COPY } from '../types'
   import { longDay, WEEKDAY_MIN, WEEKDAY_NAMES } from './layout'
+  import CallNotes from './call-notes.svelte'
 
   /**
    * Create or change an event (plan/calendar.md K2): title, time (or all
@@ -138,6 +139,8 @@
   }
 
   const isNew = start.id === null
+  /** A saved event whose call is over (this occurrence ended): its summary and transcript show in the dialog. */
+  const callOver = start.id !== null && start.callId !== null && start.ends !== null && Date.parse(start.ends) <= Date.now()
   const fromMail = start.proposalId !== null
   const forOne = $derived(start.inSeries && scope === 'one')
   /** Our call has one booked time and someone to call: a timed, non-repeating event with a guest. */
@@ -267,6 +270,10 @@
                   >{m.calendar_call_set_agenda()}</Button
                 >{/if}
             </dd>
+          </div>{/if}
+        {#if callOver && start.id}<div>
+            <dt class="sr-only">{m.calendar_call_notes_show()}</dt>
+            <dd><CallNotes eventId={start.id} timeZone={start.timeZone} /></dd>
           </div>{/if}
       </dl>
       {#if start.myResponse !== null}
@@ -560,6 +567,7 @@
                       >{/if}
                   </div>
                   <p class="pl-6 text-xs text-muted-foreground">{m.calendar_call_keeps_time()}</p>
+                  {#if callOver && start.id}<div class="pl-6"><CallNotes eventId={start.id} timeZone={start.timeZone} /></div>{/if}
                 {:else if withCall}
                   <p class="pl-6 text-xs text-muted-foreground" data-testid="event-call-info">{m.calendar_call_workspace_hint()}</p>
                   <div class="grid gap-1.5 pl-6" data-testid="event-call-agenda">

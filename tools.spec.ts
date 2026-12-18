@@ -371,6 +371,7 @@ describe('calendar.* tools: reminders and calls', () => {
       invite: async () => ({ invited: 0 }),
       reschedule: async () => {},
       cancel: async () => 'cancelled' as const,
+      notes: async (userId) => ({ recap: { readable: true as const, text: `recap for ${userId}` }, transcript: { readable: false as const } }),
     }
     expect(tools['calendar.add_call']).toMatchObject({
       auditClass: 'external',
@@ -392,6 +393,11 @@ describe('calendar.* tools: reminders and calls', () => {
     // The guest finds the call on the event in their own calendar.
     const list = (await tools['calendar.list'].handler(brainFor('ana'), week)) as ListOut
     expect(list.occurrences.find((o) => o.title === 'Sync')?.event?.joinUrl).toBe('/calls/call-1')
+    // After the call the guest reads its summary in the event, as themselves (calendar.call_notes).
+    expect(tools['calendar.call_notes'].auditClass).toBe('read')
+    expect(await tools['calendar.call_notes'].handler(brainFor('ana'), { id: event.id })).toEqual({
+      notes: { eventId: event.id, callId: 'call-1', recap: { readable: true, text: 'recap for ana' }, transcript: { readable: false } },
+    })
     const removed = (await tools['calendar.remove_call'].handler(brainFor('ben'), {
       id: event.id,
     })) as { event: { callId: null } }
@@ -415,6 +421,7 @@ describe('calendar.create_event with a video call (round 12-10)', () => {
       invite: async () => ({ invited: 0 }),
       reschedule: async () => {},
       cancel: async () => 'cancelled' as const,
+      notes: async () => ({ recap: { readable: false as const }, transcript: { readable: false as const } }),
     }
     const { event } = (await tools['calendar.create_event'].handler(brainFor('ben'), {
       title: 'Kick-off',

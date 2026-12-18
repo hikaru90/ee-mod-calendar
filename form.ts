@@ -116,6 +116,8 @@ export type EventDraft = {
   /** The event's video call (K3): where to join it; null without one (and for a new event). */
   callId: string | null
   joinUrl: string | null
+  /** When this occurrence ends (UTC instant); null for a new event. After it, its call's summary and transcript show. */
+  ends: string | null
 }
 
 function plusHour(day: string, time: string): { day: string; time: string } {
@@ -155,6 +157,7 @@ export function newDraft(at: { day: string; time: string | null; timeZone: strin
     proposalId: null,
     callId: null,
     joinUrl: null,
+    ends: null,
   }
 }
 
@@ -192,6 +195,7 @@ export function editDraft(occ: OccurrenceDto): EventDraft {
     proposalId: null,
     callId: e.callId,
     joinUrl: e.joinUrl,
+    ends: occ.end,
   }
 }
 

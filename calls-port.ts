@@ -38,4 +38,23 @@ export type CallsScheduler = {
   ): Promise<{ ok: true } | { ok: false; code: CallsRefusalCode; message: string }>
   /** Call off a planned meeting this person set up (calls.cancel); one that started or ended refuses (conflict). */
   cancel(userId: string, callId: string): Promise<{ ok: true } | { ok: false; code: CallsRefusalCode; message: string }>
+  /** The call's shared recap as this person (calls.recap_get's rule); `recap` null: none written yet. */
+  recap(
+    userId: string,
+    callId: string,
+  ): Promise<{ ok: true; title: string; recap: string | null } | { ok: false; code: CallsRefusalCode; message: string }>
+  /** The call's transcript with its chat, merged by time, as this person (calls.transcript_read's rule: who joined it). */
+  transcript(
+    userId: string,
+    callId: string,
+  ): Promise<{ ok: true; lines: CallTranscriptLine[] } | { ok: false; code: CallsRefusalCode; message: string }>
+}
+
+/** One line of a call's transcript: what was said, or written in the call's chat (an image-only line: text '', image true). */
+export type CallTranscriptLine = {
+  kind: 'speech' | 'chat'
+  at: string
+  speakerName: string
+  text: string
+  image: boolean
 }

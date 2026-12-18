@@ -26,6 +26,8 @@ function refusal(out: { code: CallsRefusalCode; message: string }): CalendarErro
   return new CalendarError(code, 'calendar_err_calls', { reason: out.message })
 }
 
+const refusalNotFound = () => new CalendarError('not_found', 'calendar_err_call_not_found')
+
 const scheduler = () => calendarContext().ports.get<CallsScheduler>('calls.scheduler')
 
 export function liveCalendarCalls(): CalendarCallsPort {
@@ -53,6 +55,18 @@ export function liveCalendarCalls(): CalendarCallsPort {
     },
     async canJoin(userId, callId) {
       return (await scheduler()).canJoin(userId, callId)
+    },
+    async notes(userId, callId) {
+      const calls = await scheduler()
+      const [recap, transcript] = await Promise.all([calls.recap(userId, callId), calls.transcript(userId, callId)])
+      // A call this person may not see at all: the event's call is not found for them.
+      if (!recap.ok && recap.code === 'not_found') throw refusalNotFound()
+      if (!recap.ok && recap.code !== 'forbidden') throw refusal(recap)
+      if (!transcript.ok && transcript.code !== 'forbidden' && transcript.code !== 'not_found') throw refusal(transcript)
+      return {
+        recap: recap.ok ? { readable: true, text: recap.recap } : { readable: false },
+        transcript: transcript.ok ? { readable: true, lines: transcript.lines } : { readable: false },
+      }
     },
   }
 }

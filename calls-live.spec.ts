@@ -77,6 +77,19 @@ describe('liveCalendarCalls (calls.scheduler port)', () => {
     await expect(calls.cancel('ana', 'c-4')).rejects.toMatchObject({ code: 'upstream', message: 'Calls: Calls is down.' })
   })
 
+  it('reads a call’s recap and transcript through Calls as the person; what Calls keeps from them reads as not readable', async () => {
+    const line = { kind: 'speech' as const, at: '2026-11-16T09:01:00Z', speakerName: 'Ana', text: 'Hallo', image: false }
+    withCalls({
+      recap: async (userId, callId) =>
+        callId === 'gone' ? { ok: false, code: 'not_found', message: 'call not found' } : { ok: true, title: 'Sync', recap: userId === 'ana' ? 'We agreed.' : null },
+      transcript: async (userId) => (userId === 'ana' ? { ok: true, lines: [line] } : { ok: false, code: 'forbidden', message: 'only who joined' }),
+    })
+    const calls = liveCalendarCalls()
+    expect(await calls.notes('ana', 'c-1')).toEqual({ recap: { readable: true, text: 'We agreed.' }, transcript: { readable: true, lines: [line] } })
+    expect(await calls.notes('ben', 'c-1')).toEqual({ recap: { readable: true, text: null }, transcript: { readable: false } })
+    await expect(calls.notes('ana', 'gone')).rejects.toMatchObject({ code: 'not_found' })
+  })
+
   it('refuses loudly when Calls is not there or switched off (the host gives no port: port_unavailable)', async () => {
     const calls = liveCalendarCalls()
     withCalls(null)

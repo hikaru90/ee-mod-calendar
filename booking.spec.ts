@@ -27,6 +27,9 @@ function setup(opts: { refuse?: string } = {}) {
     async cancel() {
       return 'cancelled'
     },
+    async notes() {
+      return { recap: { readable: false }, transcript: { readable: false } }
+    },
   }
   f.deps.calls = calls
   const bookings = memoryBookingStore()

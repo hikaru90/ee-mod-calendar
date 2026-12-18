@@ -270,6 +270,18 @@ describe('event-dialog.svelte', () => {
       guests: ['ben'],
     }
 
+    it('a past event’s call offers its summary and transcript in the dialog', async () => {
+      const withCall = { ...saved, callId: 'c1', joinUrl: '/calls/c1' }
+      render(EventDialog, { open: true, draft: { ...withCall, ends: '2020-01-01T10:00:00.000Z' }, members, timeZones })
+      await expect.element(page.getByRole('button', { name: 'Summary and transcript' })).toBeVisible()
+    })
+
+    it('an upcoming event’s call shows no summary yet', async () => {
+      render(EventDialog, { open: true, draft: { ...saved, callId: 'c1', joinUrl: '/calls/c1', ends: '2999-01-01T10:00:00.000Z' }, members, timeZones })
+      await expect.element(page.getByRole('link', { name: 'Join call' })).toBeVisible()
+      expect(page.getByRole('button', { name: 'Summary and transcript' }).elements()).toHaveLength(0)
+    })
+
     it('our call needs a timed, single event with a guest: otherwise the choice is off with the reason', async () => {
       render(EventDialog, {
         open: true,

@@ -1,7 +1,7 @@
 import type { CalendarCallsPort, CallBooking } from './event-calls'
 import { describe, expect, it } from 'vitest'
 import { CalendarError } from './errors'
-import { addCall, createEventWithCall, inviteToCall, placeCallEvent, removeCall } from './event-calls'
+import { addCall, callNotes, createEventWithCall, inviteToCall, placeCallEvent, removeCall } from './event-calls'
 import { createEvent, deleteEvent, getEvent, listCalendar, updateEvent } from './service'
 import { agent, fixture, timed, user } from './test-fixtures'
 
@@ -39,8 +39,18 @@ function fakeCalls(opts: { refuse?: string; refuseMove?: string } = {}) {
       cancelled.push({ userId, callId })
       return 'cancelled'
     },
+    // Calls' rules, as the fake keeps them: every member reads the recap, only who joined (here: who is in it) the transcript.
+    async notes(userId, callId) {
+      if (!joinable.has(callId)) throw new CalendarError('not_found', 'calendar_err_call_not_found')
+      return {
+        recap: { readable: true, text: `Recap of ${callId}` },
+        transcript: joinable.get(callId)!.has(userId)
+          ? { readable: true, lines: [{ kind: 'speech', at: '2026-11-16T09:01:00Z', speakerName: 'Ana', text: 'Hallo', image: false }] }
+          : { readable: false },
+      }
+    },
   }
-  return { port, booked, invites, moved, cancelled }
+  return { port, booked, invites, moved, cancelled, joinable }
 }
 
 function setup(opts: { refuse?: string; refuseMove?: string } = {}) {
@@ -355,5 +365,41 @@ describe('guests read from a connected Google / Microsoft calendar are never mai
       ['mara@northwind.example', 'sync'],
       ['tom@partner.example', 'local'],
     ])
+  })
+})
+
+describe('the call’s summary and transcript in the event (calendar.call_notes)', () => {
+  it('a guest reads the recap and the transcript of the event’s call, as themselves', async () => {
+    const { deps } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '10:45', { title: 'Customer call', attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    expect(await callNotes(deps, user('ben'), e.id)).toEqual({
+      eventId: e.id,
+      callId: 'call-1',
+      recap: { readable: true, text: 'Recap of call-1' },
+      transcript: { readable: true, lines: [{ kind: 'speech', at: '2026-11-16T09:01:00Z', speakerName: 'Ana', text: 'Hallo', image: false }] },
+    })
+  })
+
+  it('Calls decides who reads the transcript: someone not in the call sees the recap only', async () => {
+    const { deps, joinable } = setup()
+    const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '10:45', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    // Ben never joined the call (Calls' rule); he still sees the event.
+    joinable.get('call-1')!.delete('ben')
+    expect(await callNotes(deps, user('ben'), e.id)).toMatchObject({
+      recap: { readable: true, text: 'Recap of call-1' },
+      transcript: { readable: false },
+    })
+  })
+
+  it('an event without a call, someone who does not see the event, and the agent on its own are refused', async () => {
+    const { deps } = setup()
+    const plain = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '10:45'))
+    await expect(callNotes(deps, user('ana'), plain.id)).rejects.toMatchObject({ code: 'invalid' })
+    const e = await createEvent(deps, user('ana'), timed('2026-11-17', '10:00', '10:45', { attendees: [{ memberId: 'ben' }] }))
+    await addCall(deps, user('ana'), e.id, {})
+    await expect(callNotes(deps, user('olga'), e.id)).rejects.toMatchObject({ code: 'not_found' })
+    await expect(callNotes(deps, agent, e.id)).rejects.toMatchObject({ code: 'not_found' })
   })
 })

@@ -1,8 +1,9 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
+import type { CallTranscriptLine } from './calls-port'
 import { CalendarError, label, type CalendarErrorParam } from './errors'
 import type { CalendarErrorKey } from './error-messages'
-import { assertOwner, cancelCallOf, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
+import { assertOwner, cancelCallOf, personOf, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 import { localOf } from './time'
 
 /**
@@ -54,7 +55,21 @@ export type CalendarCallsPort = {
    * `not_planned`; any other refusal is a CalendarError with Calls' reason.
    */
   cancel(userId: string, callId: string): Promise<CallCancelOutcome>
+  /**
+   * What the call left behind, read as this person under Calls' own rules: its shared recap
+   * (calls.recap_get) and its transcript (calls.transcript_read). A part this person may not read
+   * is `readable: false`; a call they may not see at all is a not_found CalendarError.
+   */
+  notes(userId: string, callId: string): Promise<CallNotesRead>
 }
+
+export type CallNotesRead = {
+  recap: { readable: false } | { readable: true; text: string | null }
+  transcript: { readable: false } | { readable: true; lines: CallTranscriptLine[] }
+}
+
+/** An event's call, after it (wish: summaries and transcripts in the calendar): its recap and transcript. */
+export type CallNotes = CallNotesRead & { eventId: string; callId: string }
 
 /** What calling off an event's call came to (see CalendarCallsPort.cancel). */
 export type CallCancelOutcome = 'cancelled' | 'not_theirs' | 'not_planned'
@@ -207,6 +222,21 @@ export async function inviteToCall(
     await d.store.replaceAttendees(row.id, before)
     throw err
   }
+}
+
+/**
+ * The summary and transcript of an event's call, right in the calendar (wish: "call summaries
+ * and transcripts in the calendar"): for whoever sees the event in full, read as that person
+ * through Calls, which decides who reads what (the recap: every company member, a DM call's its
+ * participants; the transcript: who joined the call). The agent on its own has no person to read
+ * as and is refused.
+ */
+export async function callNotes(d: CalendarDeps, actor: Actor, rawId: unknown): Promise<CallNotes> {
+  const v = await viewerOf(d, actor)
+  const { row } = await visibleRow(d, v, rawId)
+  if (row.callId === null) throw invalid('calendar_err_no_call')
+  const notes = await callsOf(d).notes(personOf(v), row.callId)
+  return { eventId: row.id, callId: row.callId, ...notes }
 }
 
 /** A call set up in Calls (its New call dialog or calls.schedule) to place in its host's calendar. */

@@ -378,6 +378,7 @@ describe('/m/calendar: reminders and calls (K3)', () => {
       invite: async () => ({ invited: 0 }),
       reschedule: async () => {},
       cancel: async () => 'cancelled' as const,
+      notes: async (_userId, callId) => ({ recap: { readable: true as const, text: `Recap of ${callId}` }, transcript: { readable: false as const } }),
     }
   })
   const save = (extra: Array<[string, string]> = []) =>
@@ -409,6 +410,16 @@ describe('/m/calendar: reminders and calls (K3)', () => {
     expect(
       await actions.reminder({ locals: signedIn('ana'), request: post([['reminderMinutes', '7']]) } as never),
     ).toMatchObject({ status: 400, data: { action: 'reminder' } })
+  })
+
+  it('the dialog reads a past call’s summary through calendar.call_notes (?/callNotes)', async () => {
+    await actions.save({ locals: signedIn('ana'), request: save([['withCall', 'on']]) } as never)
+    const [occ] = await listCalendar(f.deps, user('ana'), NOV)
+    const out = (await actions.callNotes({ locals: signedIn('ana'), request: post([['eventId', occ.event!.id]]) } as never)) as {
+      action: string
+      notes: { callId: string; recap: unknown; transcript: unknown }
+    }
+    expect(out).toMatchObject({ action: 'callNotes', notes: { callId: 'call-1', recap: { readable: true, text: 'Recap of call-1' }, transcript: { readable: false } } })
   })
 
   it('a new event “With a video call” is saved with its call; Join goes to the call', async () => {

@@ -237,3 +237,12 @@ export function placeTimed<T extends Timed>(items: readonly T[], day: string, tz
   if (cluster.length > 0) close()
   return placed
 }
+
+/**
+ * Wish ("show upcoming in black, grey out the past"): an occurrence is over once its end has
+ * passed — a pure time comparison with now, nothing else. One that is running still counts as
+ * coming up.
+ */
+export function isOver(item: { end: string }, now: number): boolean {
+  return Date.parse(item.end) <= now
+}

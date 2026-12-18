@@ -162,6 +162,9 @@ describe('drafts for the dialog', () => {
       },
     } satisfies OccurrenceDto
     const d = editDraft(occ)
+    // The occurrence's own end, so the dialog knows when its call is over.
+    expect(d.ends).toBe('2026-11-16T09:30:00.000Z')
+    expect(newDraft({ day: '2026-11-16', time: null, timeZone: 'UTC', visibility: 'busy' }).ends).toBeNull()
     const withCall = editDraft({ ...occ, event: { ...occ.event, callId: 'c1', joinUrl: '/calls/c1' } })
     expect(withCall).toMatchObject({ callId: 'c1', joinUrl: '/calls/c1' })
     expect(d).toMatchObject({

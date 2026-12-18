@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayItems, daysOn, isoWeek, leftOut, parseView, placeTimed, shiftDate, stepWeek, viewDays, viewHeading, weekPages, weekStart } from './layout'
+import { dayItems, daysOn, isOver, isoWeek, leftOut, parseView, placeTimed, shiftDate, stepWeek, viewDays, viewHeading, weekPages, weekStart } from './layout'
 
 const ev = (start: string, end: string, allDay = false) => ({ start, end, allDay })
 
@@ -123,5 +123,15 @@ describe('ISO 8601 week numbers', () => {
     expect(isoWeek('2021-01-03')).toBe(53)
     expect(isoWeek('2024-12-30')).toBe(1)
     expect(isoWeek('2023-01-01')).toBe(52)
+  })
+})
+
+describe('past and upcoming (wish: upcoming in black, the past greyed out)', () => {
+  const now = Date.parse('2026-11-16T10:00:00Z')
+  it('an event is over once its end has passed; a running or later one is not', () => {
+    expect(isOver(ev('2026-11-16T08:00:00Z', '2026-11-16T09:00:00Z'), now)).toBe(true)
+    expect(isOver(ev('2026-11-16T09:00:00Z', '2026-11-16T10:00:00Z'), now)).toBe(true)
+    expect(isOver(ev('2026-11-16T09:30:00Z', '2026-11-16T10:30:00Z'), now)).toBe(false)
+    expect(isOver(ev('2026-11-17T09:00:00Z', '2026-11-17T10:00:00Z'), now)).toBe(false)
   })
 })
