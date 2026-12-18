@@ -5,6 +5,8 @@ import type { ProposalRow, ProposalStore } from './proposal-store'
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto, ProposalDto } from './types'
 import { randomUUID } from 'node:crypto'
+import { companyLocale, type Locale } from 'eigen-sdk/official'
+import { calendarErrorMessages as t } from './error-messages'
 import { CalendarError } from './errors'
 import { invitationIcs, replyIcs } from './ics'
 import { extractAppointment } from './mail-extract'
@@ -95,12 +97,12 @@ export type ScanDeps = ProposalDeps & {
 const now = (d: ProposalDeps) => (d.calendar.now ? d.calendar.now() : new Date())
 const newId = (d: ProposalDeps) => (d.calendar.newId ? d.calendar.newId() : randomUUID())
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const notFound = () => new CalendarError('not_found', 'No such proposal.')
+const notFound = () => new CalendarError('not_found', 'calendar_err_proposal_not_found')
 
 /** The person deciding: a member of the company, never the agent. */
 async function holderOf(d: ProposalDeps, actor: Actor): Promise<string> {
-  if (actor.kind === 'agent') throw new CalendarError('forbidden', 'Only the person whose mail it is accepts or dismisses an appointment from it.')
-  if (!(await d.calendar.roleOf(actor.userId))) throw new CalendarError('forbidden', 'Only people in the company have a calendar.')
+  if (actor.kind === 'agent') throw new CalendarError('forbidden', 'calendar_err_proposal_holder_only')
+  if (!(await d.calendar.roleOf(actor.userId))) throw new CalendarError('forbidden', 'calendar_err_members_only')
   return actor.userId
 }
 
@@ -235,25 +237,28 @@ function withoutGuests(input: EventInput): EventInput {
   return rest
 }
 
-const longDay = (wall: string) =>
-  new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${wall.slice(0, 10)}T00:00:00Z`))
+const longDay = (wall: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${wall.slice(0, 10)}T00:00:00Z`))
 
-/** The invitation's plain text (the calendar part is what calendar apps read). */
-export function invitationText(e: EventDto, organizerName: string): string {
+/**
+ * The invitation's plain text (the calendar part is what calendar apps read). Its guests are outside
+ * the company, with no language of their own here: it reads in the company's.
+ */
+export function invitationText(e: EventDto, organizerName: string, locale: Locale): string {
   const start = localOf(e.start, e.timeZone)
   const end = localOf(e.end, e.timeZone)
   const when =
     start.day === end.day
-      ? `${longDay(start.day)}, ${start.time} – ${end.time} (${e.timeZone})`
-      : `${longDay(start.day)}, ${start.time} – ${longDay(end.day)}, ${end.time} (${e.timeZone})`
+      ? `${longDay(start.day, locale)}, ${start.time} – ${end.time} (${e.timeZone})`
+      : `${longDay(start.day, locale)}, ${start.time} – ${longDay(end.day, locale)}, ${end.time} (${e.timeZone})`
   return [
-    `${organizerName} invites you to: ${e.title}`,
+    t.t('calendar_mail_invites_you', locale, { organizer: organizerName, title: e.title }),
     '',
-    `When: ${when}`,
-    ...(e.location ? [`Where: ${e.location}`] : []),
+    t.t('calendar_mail_when', locale, { when }),
+    ...(e.location ? [t.t('calendar_mail_where', locale, { where: e.location })] : []),
     ...(e.notes ? ['', e.notes] : []),
     '',
-    'The invitation is attached; your calendar app can accept or decline it.',
+    t.t('calendar_mail_attached', locale),
   ].join('\n')
 }
 
@@ -273,13 +278,14 @@ async function answerOrganizer(
 ): Promise<boolean> {
   const invite = await d.invites.forProposal(row.id)
   if (!invite) return false
-  const verb = answer === 'ACCEPTED' ? 'Accepted' : 'Declined'
+  // The organiser is outside the company, with no language of their own here: the company's.
+  const line = t.t(answer === 'ACCEPTED' ? 'calendar_mail_accepted' : 'calendar_mail_declined', await companyLocale(), { title: invite.title })
   const stamp = now(d)
   await d.mail.sendInvitation(userId, {
     mailboxId: ref.mailbox.id,
     to: [{ name: invite.organizer.name, address: invite.organizer.email }],
-    subject: `${verb}: ${invite.title}`,
-    text: `${verb}: ${invite.title}`,
+    subject: line,
+    text: line,
     method: 'REPLY',
     ics: (attendee) =>
       replyIcs({
@@ -309,7 +315,7 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
   const userId = await holderOf(d, actor)
   const { row, ref } = await ownProposal(d, userId, rawId)
   if (row.state !== 'open' || !(await d.proposals.decide(row.id, 'accepted', now(d)))) {
-    throw new CalendarError('invalid', 'This appointment was already accepted or dismissed.')
+    throw new CalendarError('invalid', 'calendar_err_proposal_decided')
   }
   let added: string | null = null
   let answering = false
@@ -327,12 +333,13 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
       const e = event
       const domain = ref.mailbox.address.slice(ref.mailbox.address.lastIndexOf('@') + 1)
       const stamp = now(d)
+      const locale = await companyLocale()
       await d.mail.sendInvitation(userId, {
         mailboxId: ref.mailbox.id,
         to: guests,
-        subject: `Invitation: ${e.title}`,
+        subject: t.t('calendar_mail_invitation_subject', locale, { title: e.title }),
         // The guests get the organiser's real name (mail out, never a view: privacy mode does not apply).
-        text: invitationText(e, await realNameOf(d.calendar, e.ownerId)),
+        text: invitationText(e, await realNameOf(d.calendar, e.ownerId), locale),
         ics: (organizer) =>
           invitationIcs({
             uid: `${e.id}@${domain}`,
@@ -361,8 +368,7 @@ export async function acceptProposal(d: ProposalDeps, actor: Actor, rawId: unkno
     if (added !== null) await deleteEvent(d.calendar, actor, added)
     await d.proposals.reopen(row.id)
     if (err instanceof InvitationNotSent) {
-      const what = answering ? 'Your answer to the organiser' : 'The invitation'
-      throw new CalendarError('upstream', `${what} couldn’t be sent, so nothing was added: ${err.message}`, { cause: err })
+      throw new CalendarError('upstream', answering ? 'calendar_err_answer_not_sent_nothing_added' : 'calendar_err_invitation_not_sent', { reason: err.message }, { cause: err })
     }
     throw err
   }
@@ -376,7 +382,7 @@ export async function dismissProposal(d: ProposalDeps, actor: Actor, rawId: unkn
   const userId = await holderOf(d, actor)
   const { row, ref } = await ownProposal(d, userId, rawId)
   if (row.state !== 'open' || !(await d.proposals.decide(row.id, 'dismissed', now(d)))) {
-    throw new CalendarError('invalid', 'This appointment was already accepted or dismissed.')
+    throw new CalendarError('invalid', 'calendar_err_proposal_decided')
   }
   let answered: boolean
   try {
@@ -384,7 +390,7 @@ export async function dismissProposal(d: ProposalDeps, actor: Actor, rawId: unkn
   } catch (err) {
     await d.proposals.reopen(row.id)
     if (err instanceof InvitationNotSent) {
-      throw new CalendarError('upstream', `Your answer to the organiser couldn’t be sent, so the appointment is still open: ${err.message}`, { cause: err })
+      throw new CalendarError('upstream', 'calendar_err_answer_not_sent_still_open', { reason: err.message }, { cause: err })
     }
     throw err
   }

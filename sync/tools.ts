@@ -23,7 +23,7 @@ export function createCalendarSyncTools(opts: {
 }): ToolDescriptor[] {
   async function person(ctx: Parameters<ToolDescriptor['handler']>[0]): Promise<string> {
     const a = await opts.actorOf(ctx)
-    if (a.kind !== 'user') throw new CalendarError('forbidden', 'Only a person has a calendar to connect: this agent acts for no one.')
+    if (a.kind !== 'user') throw new CalendarError('forbidden', 'calendar_err_connect_person_only')
     return a.userId
   }
   const roles = { roles: ['admin', 'member', 'agent'] as Array<'admin' | 'member' | 'agent'> }

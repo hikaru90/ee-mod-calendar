@@ -1,7 +1,8 @@
 import type { BookingDeps } from '../../../booking'
 import { fail } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from 'eigen-sdk/official/ui/types'
-import { pageRefusal } from 'eigen-sdk/official'
+import { pageRefusal, readerLocale } from 'eigen-sdk/official'
+import { calendarErrorMessages } from '../../../error-messages'
 import { CalendarError, ERROR_STATUS } from '../../../errors'
 import { calendarErrorReport } from '../../../http'
 import { createMemoryRateLimiter } from '../../../rate-limit'
@@ -31,13 +32,13 @@ export const load = (async ({ params, setHeaders, getClientAddress }) => {
 }) satisfies PageServerLoad
 
 export const actions = {
-  book: async ({ params, request, getClientAddress }) => {
+  book: async ({ params, request, locals, getClientAddress }) => {
     const { bookSlot } = await import('../../../booking')
     const attempted = 'Booking a time on a public booking page'
     if (!_deps.books.take(getClientAddress()).ok) {
       return fail(
         429,
-        pageRefusal('Too many bookings from here. Try again in an hour.', {
+        pageRefusal(calendarErrorMessages.t('calendar_err_too_many_bookings', await readerLocale({ request, locals })), {
           attempted,
           nextSteps: ['The per-visitor rate limit (5 bookings an hour, modules/calendar/routes/book/[slug]/+page.server.ts) refused this; it resets by itself.'],
         }),
@@ -52,7 +53,7 @@ export const actions = {
       })
       return { booked: { start: booking.start, end: booking.end, email: booking.guestEmail } }
     } catch (err) {
-      if (err instanceof CalendarError) return fail(ERROR_STATUS[err.code], calendarErrorReport(err, attempted))
+      if (err instanceof CalendarError) return fail(ERROR_STATUS[err.code], calendarErrorReport(err, attempted, await readerLocale({ request, locals })))
       throw err
     }
   },

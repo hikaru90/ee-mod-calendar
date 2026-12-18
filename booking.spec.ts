@@ -13,7 +13,7 @@ function setup(opts: { refuse?: string } = {}) {
   const booked: Array<CallBooking & { userId: string }> = []
   const calls: CalendarCallsPort = {
     async book(userId, input) {
-      if (opts.refuse) throw new CalendarError('upstream', opts.refuse)
+      if (opts.refuse) throw CalendarError.said('upstream', opts.refuse)
       booked.push({ userId, ...input })
       return { callId: `call-${booked.length}`, invited: input.guests.length }
     },

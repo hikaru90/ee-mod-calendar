@@ -14,7 +14,7 @@ function fakeCalls(opts: { refuse?: string; refuseMove?: string } = {}) {
   const joinable = new Map<string, Set<string>>([['call-of-ben', new Set(['ben', 'ana'])]])
   const port: CalendarCallsPort = {
     async book(userId, input) {
-      if (opts.refuse) throw new CalendarError('invalid', opts.refuse)
+      if (opts.refuse) throw CalendarError.said('invalid', opts.refuse)
       booked.push({ userId, ...input })
       const callId = `call-${booked.length}`
       joinable.set(callId, new Set([userId, ...input.memberIds]))
@@ -24,16 +24,16 @@ function fakeCalls(opts: { refuse?: string; refuseMove?: string } = {}) {
       return joinable.get(callId)?.has(userId) ?? false
     },
     async invite(userId, callId, input) {
-      if (opts.refuse) throw new CalendarError('invalid', opts.refuse)
+      if (opts.refuse) throw CalendarError.said('invalid', opts.refuse)
       invites.push({ userId, callId, ...input })
       return { invited: input.guests.length }
     },
     async reschedule(userId, callId, input) {
-      if (opts.refuseMove) throw new CalendarError('invalid', opts.refuseMove)
+      if (opts.refuseMove) throw CalendarError.said('invalid', opts.refuseMove)
       moved.push({ userId, callId, ...input })
     },
     async cancel(userId, callId) {
-      if (opts.refuse) throw new CalendarError('upstream', opts.refuse)
+      if (opts.refuse) throw CalendarError.said('upstream', opts.refuse)
       // A colleague's meeting, only linked here, is not this person's to call off.
       if (callId === 'call-of-ben' && userId !== 'ben') return 'not_theirs'
       cancelled.push({ userId, callId })
@@ -144,7 +144,7 @@ describe('a call on an event', () => {
     const { deps } = setup()
     const e = await createEvent(deps, user('ana'), timed('2026-11-16', '10:00', '11:00', { attendees: [{ memberId: 'ben' }] }))
     await addCall(deps, user('ana'), e.id, {})
-    deps.calls = { ...deps.calls!, cancel: async () => { throw new CalendarError('upstream', 'Calls: Calls is down.') } }
+    deps.calls = { ...deps.calls!, cancel: async () => { throw CalendarError.said('upstream', 'Calls: Calls is down.') } }
     await expect(removeCall(deps, user('ana'), e.id)).rejects.toThrow(/Calls is down/)
     await expect(deleteEvent(deps, user('ana'), e.id)).rejects.toThrow(/Calls is down/)
     expect((await getEvent(deps, user('ana'), e.id)).callId).toBe('call-1')

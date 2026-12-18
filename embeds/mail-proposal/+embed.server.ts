@@ -18,11 +18,11 @@ async function deps() {
   return proposalDeps()
 }
 
-export const load: PageServerLoad = async ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, request }) => {
   const actor = personActor(locals.user)
   const messageId = url.searchParams.get('m')
   if (messageId === null || !UUID.test(messageId)) return { proposal: null }
-  return calendarLoad('Showing an appointment found in a mail, in the inbox', async () => ({
+  return calendarLoad({ request, locals }, 'Showing an appointment found in a mail, in the inbox', async () => ({
     proposal: await proposalForMail(await deps(), actor, messageId.toLowerCase()),
   }))
 }
@@ -33,7 +33,7 @@ const proposalAction =
   async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction(
+    return calendarAction({ request, locals }, 
       name,
       name === 'acceptProposal'
         ? 'Accepting an appointment found in a mail, from the inbox'

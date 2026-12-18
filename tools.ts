@@ -1,6 +1,6 @@
 import type { ConnectionsDeps } from './sync/connections'
 import { z } from 'zod'
-import { actsAsMember, authOf, toolErrorCode, type ToolContext, type ToolDescriptor } from 'eigen-sdk/official'
+import { actsAsMember, authOf, toolErrorCode, toolLocale, type ToolContext, type ToolDescriptor } from 'eigen-sdk/official'
 import { calendarContext } from './context'
 import { createBookingPage, listBookingPages, listBookings, updateBookingPage, BOOKING_LIMITS, type BookingDeps } from './booking'
 import { CalendarError } from './errors'
@@ -397,6 +397,22 @@ async function liveAgentPerson(ctx: ToolContext): Promise<string | null> {
   return (await authOf(calendarContext()).roleOf(ctx.principal.id)) ? ctx.principal.id : null
 }
 
+/** A Calendar refusal from a tool reads in its caller's language (a person's own, else the company's). */
+function inCallersLanguage(tools: ToolDescriptor[]): ToolDescriptor[] {
+  return tools.map((tool) => ({
+    ...tool,
+    handler: async (ctx, input) => {
+      try {
+        return await tool.handler(ctx, input)
+      } catch (err) {
+        if (!(err instanceof CalendarError)) throw err
+        err.message = err.sentence(await toolLocale(ctx))
+        throw err
+      }
+    },
+  }))
+}
+
 export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor[] {
   const deps = opts.deps ?? liveDeps
   const agentPerson = opts.agentPerson ?? liveAgentPerson
@@ -418,7 +434,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
   /** from/to together, or neither (today, UTC, for DEFAULT_DAYS days). */
   function rangeOf(i: { from?: string; to?: string }): { from: string; to: string } {
     if ((i.from === undefined) !== (i.to === undefined))
-      throw new Error('Send from and to together, or neither.')
+      throw new CalendarError('invalid', 'calendar_err_range_together')
     if (i.from !== undefined && i.to !== undefined) return { from: i.from, to: i.to }
     const today = new Date(`${clock().toISOString().slice(0, 10)}T00:00:00Z`)
     return {
@@ -427,7 +443,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
     }
   }
 
-  return [
+  return inCallersLanguage([
     {
       name: 'calendar.list',
       module: CALENDAR_MODULE_ID,
@@ -530,7 +546,7 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       handler: async (ctx, input) => {
         const i = parseInput.parse(input)
         const actor = await actorOf(ctx)
-        if (actor.kind !== 'user') throw new CalendarError('forbidden', 'Only a person (or an agent acting for one) describes an event: it is parsed for their calendar.')
+        if (actor.kind !== 'user') throw new CalendarError('forbidden', 'calendar_err_parse_person_only')
         const d = await deps()
         return {
           event: await parseEventText(
@@ -558,8 +574,8 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       permission: { roles: ['admin', 'member', 'agent'] },
       handler: async (ctx, input) => {
         const { with_call, call_link, agenda, ...fields } = createInput.parse(input)
-        if (call_link !== undefined && !with_call) throw new CalendarError('invalid', 'call_link needs with_call: true')
-        if (agenda !== undefined && agenda.length > 0 && !with_call) throw new CalendarError('invalid', 'agenda needs with_call: true')
+        if (call_link !== undefined && !with_call) throw new CalendarError('invalid', 'calendar_err_call_link_needs_call')
+        if (agenda !== undefined && agenda.length > 0 && !with_call) throw new CalendarError('invalid', 'calendar_err_agenda_needs_call')
         const d = await deps()
         const actor = await actorOf(ctx)
         return {
@@ -827,5 +843,5 @@ export function createCalendarTools(opts: CalendarToolDeps = {}): ToolDescriptor
       },
     },
     ...createCalendarSyncTools({ deps: syncDeps, actorOf }),
-  ]
+  ])
 }

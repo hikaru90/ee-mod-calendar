@@ -1,7 +1,8 @@
 import type { AttendeeRole, Rsvp, Visibility } from '../types'
 import type { PulledGuest } from './store'
 import { CalendarDate } from '@internationalized/date'
-import { CalendarError } from '../errors'
+import { CalendarError, label } from '../errors'
+import type { CalendarLabelKey } from '../error-messages'
 import { CALENDAR_LIMITS } from '../types'
 import { addDays, dayStart, isTimeZone, localOf } from '../time'
 import { PROVIDER_LABEL, type Fetch, type SyncProvider } from './oauth'
@@ -99,7 +100,7 @@ async function call(f: Fetch, provider: SyncProvider, url: string, init: Request
   return res
 }
 
-async function fail(provider: SyncProvider, what: string, res: Response): Promise<never> {
+async function fail(provider: SyncProvider, what: CalendarLabelKey, res: Response): Promise<never> {
   let detail: string
   try {
     const body = (await res.json()) as { error?: { message?: unknown; code?: unknown } | string }
@@ -108,7 +109,7 @@ async function fail(provider: SyncProvider, what: string, res: Response): Promis
   } catch {
     detail = '' // no JSON body: the status alone
   }
-  throw new CalendarError('upstream', `${PROVIDER_LABEL[provider]} ${what} failed (HTTP ${res.status}${detail ? `: ${detail}` : ''})`)
+  throw new CalendarError('upstream', detail ? 'calendar_err_provider_failed_detail' : 'calendar_err_provider_failed', { provider: PROVIDER_LABEL[provider], what: label(what), status: res.status, ...(detail ? { detail } : {}) })
 }
 
 const date = (raw: unknown): Date | null => {
@@ -135,7 +136,7 @@ function rsvpOf(provider: SyncProvider, table: Readonly<Record<string, Rsvp>>, r
   // No answer recorded is no answer yet.
   if (raw === undefined || raw === null) return 'needs_action'
   if (typeof raw === 'string' && Object.hasOwn(table, raw)) return table[raw]!
-  throw new CalendarError('upstream', `${PROVIDER_LABEL[provider]} sent an attendee answer Calendar does not know: ${JSON.stringify(raw).slice(0, 60)}`)
+  throw new CalendarError('upstream', 'calendar_err_provider_rsvp', { provider: PROVIDER_LABEL[provider], got: JSON.stringify(raw).slice(0, 60) })
 }
 
 /** Guests in the provider's order, each address once. */
@@ -207,7 +208,7 @@ function googleMeeting(e: GoogleEvent, timeZone: string): Pick<RemoteEvent, 'org
     // Every instance of a Google series carries the series' UID: the instance start tells them apart.
     const o = e.originalStartTime
     const at = typeof o.date === 'string' ? dayStart(dayOf(o.date), zoneOr(o.timeZone, timeZone)) : date(o.dateTime)
-    if (!at) throw new CalendarError('upstream', `Google Calendar event ${e.id} is an instance of a series without its original start`)
+    if (!at) throw new CalendarError('upstream', 'calendar_err_google_instance', { id: e.id })
     icalUid = `${icalUid}#${at.toISOString()}`
   }
   return {
@@ -304,7 +305,7 @@ export function googleApi(f: Fetch): ProviderApi {
       }
       const res = await call(f, p, u.href, { token })
       if (res.status === 410) throw new CursorExpired('google sync token expired')
-      if (!res.ok) await fail(p, 'event list', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_list', res)
       const body = (await res.json()) as { items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string }
       const events = (body.items ?? []).map((e) => mapGoogleEvent(e, ctx)).filter((e): e is RemoteEvent => e !== null)
       if (body.nextPageToken) {
@@ -312,18 +313,18 @@ export function googleApi(f: Fetch): ProviderApi {
         if (sync) return { events, next: { kind: 'sync', value: `${sync.syncToken}|page:${body.nextPageToken}` }, done: false }
         return { events, next: { kind: 'page', value: body.nextPageToken }, done: false }
       }
-      if (!body.nextSyncToken) throw new CalendarError('upstream', 'Google Calendar list ended without a nextSyncToken')
+      if (!body.nextSyncToken) throw new CalendarError('upstream', 'calendar_err_google_no_token')
       return { events, next: { kind: 'sync', value: body.nextSyncToken }, done: true }
     },
     async get(token, externalId, ctx) {
       const res = await call(f, p, `${GOOGLE_EVENTS}/${encodeURIComponent(externalId)}`, { token })
       if (res.status === 404 || res.status === 410) return null
-      if (!res.ok) await fail(p, 'event read', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_read', res)
       return mapGoogleEvent((await res.json()) as GoogleEvent, ctx)
     },
     async create(token, ev) {
       const res = await call(f, p, GOOGLE_EVENTS, { token, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(googleBody(ev)) })
-      if (!res.ok) await fail(p, 'event create', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_create', res)
       return pushResult((await res.json()) as GoogleEvent)
     },
     async update(token, externalId, etag, ev) {
@@ -335,14 +336,14 @@ export function googleApi(f: Fetch): ProviderApi {
       })
       if (res.status === 412) throw new RemoteChanged(externalId)
       if (res.status === 404 || res.status === 410) throw new RemoteGone(externalId)
-      if (!res.ok) await fail(p, 'event change', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_change', res)
       return pushResult((await res.json()) as GoogleEvent)
     },
     async remove(token, externalId, etag) {
       const res = await call(f, p, `${GOOGLE_EVENTS}/${encodeURIComponent(externalId)}`, { token, method: 'DELETE', headers: etag ? { 'if-match': etag } : {} })
       if (res.status === 412) throw new RemoteChanged(externalId)
       if (res.status === 404 || res.status === 410) return
-      if (!res.ok) await fail(p, 'event delete', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_delete', res)
     },
   }
 }
@@ -410,7 +411,7 @@ function graphMeeting(e: GraphEvent, ctx: PullContext): Pick<RemoteEvent, 'organ
   const organizer = organizerSelf ? null : addressOf(e.organizer?.emailAddress?.address)
   const people = e.attendees ?? []
   if (people.length > 0 && ctx.account === null) {
-    throw new CalendarError('upstream', 'Microsoft calendar sync: the connected account’s address is unknown, so its own entry among a meeting’s guests can’t be told apart. Reconnect the calendar.')
+    throw new CalendarError('upstream', 'calendar_err_microsoft_account')
   }
   const guests = uniqueGuests(
     people.flatMap((a): PulledGuest[] => {
@@ -418,7 +419,7 @@ function graphMeeting(e: GraphEvent, ctx: PullContext): Pick<RemoteEvent, 'organ
       const email = addressOf(a.emailAddress?.address)
       if (email === null || email === ctx.account || email === organizer) return []
       const role = a.type === undefined ? 'required' : GRAPH_ROLE[a.type]
-      if (!role) throw new CalendarError('upstream', `Microsoft sent an attendee type Calendar does not know: ${JSON.stringify(a.type).slice(0, 60)}`)
+      if (!role) throw new CalendarError('upstream', 'calendar_err_microsoft_type', { got: JSON.stringify(a.type).slice(0, 60) })
       return [{ email, name: nameOf(a.emailAddress?.name), role, rsvp: rsvpOf('microsoft', GRAPH_RSVP, a.status?.response) }]
     }),
   )
@@ -504,23 +505,23 @@ export function graphApi(f: Fetch): ProviderApi {
         } catch (err) {
           if (err instanceof CursorExpired) throw err
         }
-        await fail(p, 'event list', res)
+        await fail(p, 'calendar_label_op_event_list', res)
       }
       const body = (await res.json()) as { value?: GraphEvent[]; '@odata.nextLink'?: string; '@odata.deltaLink'?: string }
       const events = (body.value ?? []).map((e) => mapGraphEvent(e, ctx)).filter((e): e is RemoteEvent => e !== null)
       if (body['@odata.nextLink']) return { events, next: { kind: 'page', value: body['@odata.nextLink'] }, done: false }
-      if (!body['@odata.deltaLink']) throw new CalendarError('upstream', 'Microsoft Graph delta ended without a deltaLink')
+      if (!body['@odata.deltaLink']) throw new CalendarError('upstream', 'calendar_err_microsoft_no_delta')
       return { events, next: { kind: 'sync', value: body['@odata.deltaLink'] }, done: true }
     },
     async get(token, externalId, ctx) {
       const res = await call(f, p, `${GRAPH}/me/events/${encodeURIComponent(externalId)}`, { token, headers: prefer })
       if (res.status === 404) return null
-      if (!res.ok) await fail(p, 'event read', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_read', res)
       return mapGraphEvent((await res.json()) as GraphEvent, ctx)
     },
     async create(token, ev) {
       const res = await call(f, p, `${GRAPH}/me/events`, { token, method: 'POST', headers: { 'content-type': 'application/json', ...prefer }, body: JSON.stringify(graphBody(ev)) })
-      if (!res.ok) await fail(p, 'event create', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_create', res)
       return graphResult((await res.json()) as GraphEvent)
     },
     async update(token, externalId, etag, ev) {
@@ -532,14 +533,14 @@ export function graphApi(f: Fetch): ProviderApi {
       })
       if (res.status === 412) throw new RemoteChanged(externalId)
       if (res.status === 404) throw new RemoteGone(externalId)
-      if (!res.ok) await fail(p, 'event change', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_change', res)
       return graphResult((await res.json()) as GraphEvent)
     },
     async remove(token, externalId, etag) {
       const res = await call(f, p, `${GRAPH}/me/events/${encodeURIComponent(externalId)}`, { token, method: 'DELETE', headers: etag ? { 'if-match': etag } : {} })
       if (res.status === 412) throw new RemoteChanged(externalId)
       if (res.status === 404) return
-      if (!res.ok) await fail(p, 'event delete', res)
+      if (!res.ok) await fail(p, 'calendar_label_op_event_delete', res)
     },
   }
 }
@@ -551,7 +552,7 @@ export function providerApi(provider: SyncProvider, f: Fetch): ProviderApi {
 /** The account's address (Microsoft: /me; Google: from the id token). */
 export async function graphAccountEmail(token: string, f: Fetch): Promise<string | null> {
   const res = await call(f, 'microsoft', `${GRAPH}/me?$select=mail,userPrincipalName`, { token })
-  if (!res.ok) await fail('microsoft', 'profile read', res)
+  if (!res.ok) await fail('microsoft', 'calendar_label_op_profile_read', res)
   const me = (await res.json()) as { mail?: string | null; userPrincipalName?: string | null }
   return me.mail ?? me.userPrincipalName ?? null
 }

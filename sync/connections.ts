@@ -1,6 +1,6 @@
 import type { TokenSeal } from './seal'
 import type { CalendarEventType } from '../service'
-import type { OAuthGrant } from 'eigen-sdk/official'
+import { personLocale, type OAuthGrant } from 'eigen-sdk/official'
 import { CalendarError } from '../errors'
 import { syncConnection, type ConnectionPass, type SyncDeps } from './engine'
 import { LEGACY_GRANTED_SCOPES, PROVIDER_LABEL, asCalendar, parseProvider, type SyncProvider } from './oauth'
@@ -114,7 +114,7 @@ export async function importLegacyTokens(d: SyncDeps, legacySeal: TokenSeal): Pr
 async function own(d: SyncDeps, memberId: string, rawProvider: unknown) {
   const provider = parseProvider(rawProvider)
   const c = (await d.store.connectionsOf(memberId)).find((x) => x.provider === provider)
-  if (!c) throw new CalendarError('not_found', `No ${PROVIDER_LABEL[provider]} is connected.`)
+  if (!c) throw new CalendarError('not_found', 'calendar_err_not_connected', { provider: PROVIDER_LABEL[provider] })
   return c
 }
 
@@ -135,13 +135,13 @@ export async function syncNow(
   rawProvider?: unknown,
 ): Promise<Array<{ provider: SyncProvider; ok: true; pass: ConnectionPass } | { provider: SyncProvider; ok: false; error: string }>> {
   const targets = rawProvider === undefined ? await d.store.connectionsOf(memberId) : [await own(d, memberId, rawProvider)]
-  if (targets.length === 0) throw new CalendarError('not_found', 'No Google or Microsoft calendar is connected.')
+  if (targets.length === 0) throw new CalendarError('not_found', 'calendar_err_none_connected')
   const out = []
   for (const c of targets) {
     try {
       out.push({ provider: c.provider, ok: true as const, pass: await syncConnection(d, c) })
     } catch (err) {
-      out.push({ provider: c.provider, ok: false as const, error: err instanceof Error ? err.message : String(err) })
+      out.push({ provider: c.provider, ok: false as const, error: err instanceof CalendarError ? err.sentence(await personLocale(memberId)) : err instanceof Error ? err.message : String(err) })
     }
   }
   return out

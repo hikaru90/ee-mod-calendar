@@ -1,7 +1,8 @@
 import type { EventRow } from '../store'
 import type { ConnectionRow, OutboxRow, SyncedEventRow, SyncStore } from './store'
 import { randomUUID } from 'node:crypto'
-import type { ModuleOAuthClientKept } from 'eigen-sdk/official'
+import { personLocale, type ModuleOAuthClientKept } from 'eigen-sdk/official'
+import { CalendarError } from '../errors'
 import { asCalendar, type Fetch, type SyncProvider } from './oauth'
 import {
   CursorExpired,
@@ -277,7 +278,8 @@ export async function syncConnection(d: SyncDeps, c: ConnectionRow): Promise<Con
     await d.store.updateConnection(c.id, { status: 'active', lastSyncAt: nowOf(d), lastError: null, updatedAt: nowOf(d) })
     return { pushed: box.length, pulled, done }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
+    // Stored for the connection's owner to read (Calendar › connections): in their language.
+    const message = err instanceof CalendarError ? err.sentence(await personLocale(c.memberId)) : err instanceof Error ? err.message : String(err)
     await d.store.updateConnection(c.id, { status: 'error', lastError: message.slice(0, 500), updatedAt: nowOf(d) })
     throw err
   }

@@ -1,7 +1,7 @@
 import type { ProposalDeps, ProposalMailRef } from './proposals'
 import type { FreeBusyDto, OccurrenceDto } from './types'
 import { describe, expect, it } from 'vitest'
-import { testBrainPrincipal } from 'eigen-sdk/official/test-kernel'
+import { bindTestReaderLocale, testBrainPrincipal } from 'eigen-sdk/official/test-kernel'
 import type { ToolContext } from 'eigen-sdk/official'
 import { CALENDAR_TOOL_NAMES, CALENDAR_UNGATED_SAVE_TOOLS, CALENDAR_WRITE_TOOLS, calendarManifest } from './manifest'
 import { memoryInviteStore } from './invite-store'
@@ -501,6 +501,17 @@ describe('calendar.event_parse (wish baf740d2)', () => {
 
   it('an agent that is no person has no calendar to describe an event for', async () => {
     await expect(parseTool([]).handler(agentCtx, { text: 'lunch', time_zone: 'Europe/Berlin' })).rejects.toThrow(/Only a person/)
+  })
+
+  it('a refusal reads in the caller’s language: the agent the company’s (German here)', async () => {
+    bindTestReaderLocale('en', { company: 'de' })
+    try {
+      await expect(parseTool([]).handler(agentCtx, { text: 'lunch', time_zone: 'Europe/Berlin' })).rejects.toThrow(
+        'Nur eine Person (oder ein Agent, der für sie handelt) beschreibt einen Termin: Er wird für ihren Kalender gelesen.',
+      )
+    } finally {
+      bindTestReaderLocale('en')
+    }
   })
 
   it('is a read: in the tool names, not approval-gated', () => {

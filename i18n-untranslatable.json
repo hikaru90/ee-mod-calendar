@@ -1,0 +1,4 @@
+[
+  { "text": "… (a colleague)", "reason": "a person's label in the decision model's (Jev) input for calendar.event_parse; the model reads it, no person does" },
+  { "text": "… <…> (a contact)", "reason": "a contact's label in the decision model's (Jev) input for calendar.event_parse; the model reads it, no person does" }
+]

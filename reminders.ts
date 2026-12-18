@@ -1,6 +1,7 @@
 import type { CalendarDeps } from './service'
 import { m } from './m'
-import { CalendarError } from './errors'
+import { CalendarError, type CalendarErrorParam } from './errors'
+import type { CalendarErrorKey } from './error-messages'
 import { guestsByEvent, occurrences, personOf, seriesKey, viewerOf, type Actor } from './service'
 import { localOf } from './time'
 import { callJoinPath, DEFAULT_REMINDER_MINUTES, REMINDER_CHOICES, type ReminderMinutes } from './types'
@@ -23,7 +24,7 @@ export const CATCH_UP_MS = 5 * 60_000
 const KEEP_CLAIMS_MS = 2 * 86_400_000
 const MAX_LEAD_MS = Math.max(...REMINDER_CHOICES) * 60_000
 
-const invalid = (message: string) => new CalendarError('invalid', message)
+const invalid = (key: CalendarErrorKey, params?: Record<string, CalendarErrorParam>) => new CalendarError('invalid', key, params)
 
 /** The person's own lead in minutes; null = no reminders. */
 export async function reminderMinutes(d: CalendarDeps, actor: Actor): Promise<ReminderMinutes | null> {
@@ -37,7 +38,7 @@ export function parseReminderMinutes(raw: unknown): ReminderMinutes | null {
   if (raw === null || raw === 'off') return null
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN
   if (!(REMINDER_CHOICES as readonly number[]).includes(n)) {
-    throw invalid(`A reminder is ${REMINDER_CHOICES.join(', ')} minutes before, or off; got ${JSON.stringify(raw ?? null)}`)
+    throw invalid('calendar_err_reminder_choice', { choices: REMINDER_CHOICES.join(', '), got: JSON.stringify(raw ?? null) })
   }
   return n as ReminderMinutes
 }

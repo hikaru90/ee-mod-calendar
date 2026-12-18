@@ -1,6 +1,7 @@
 import type { CalendarDeps, EventInput } from './service'
 import type { EventDto } from './types'
-import { CalendarError } from './errors'
+import { CalendarError, label, type CalendarErrorParam } from './errors'
+import type { CalendarErrorKey } from './error-messages'
 import { assertOwner, cancelCallOf, createEvent, eventDto, mailable, membersById, namesFor, updateEvent, viewerOf, visibleRow, type Actor } from './service'
 import { localOf } from './time'
 
@@ -58,16 +59,16 @@ export type CalendarCallsPort = {
 /** What calling off an event's call came to (see CalendarCallsPort.cancel). */
 export type CallCancelOutcome = 'cancelled' | 'not_theirs' | 'not_planned'
 
-const invalid = (message: string) => new CalendarError('invalid', message)
+const invalid = (key: CalendarErrorKey, params?: Record<string, CalendarErrorParam>) => new CalendarError('invalid', key, params)
 
 function callsOf(d: CalendarDeps): CalendarCallsPort {
   if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so an event cannot carry a call')
   return d.calls
 }
 
-function optionalId(value: unknown, label: string): string | null {
+function optionalId(value: unknown, label: CalendarErrorParam): string | null {
   if (value === undefined || value === null || value === '') return null
-  if (typeof value !== 'string' || value.trim().length > 200) throw invalid(`${label} must be text`)
+  if (typeof value !== 'string' || value.trim().length > 200) throw invalid('calendar_err_must_be_text', { label })
   return value.trim()
 }
 
@@ -85,20 +86,20 @@ export async function addCall(
   const v = await viewerOf(d, actor)
   const { row, guests } = await visibleRow(d, v, rawId)
   assertOwner(v, row)
-  if (row.callId !== null) throw invalid('This event already has a call: join it from the event, or remove it first.')
-  if (row.allDay) throw invalid('A call needs a start time: an all-day event has none.')
-  if (row.rrule !== null || row.recurrenceId !== null) throw invalid('A repeating event can’t carry a call yet: a booked call has one time.')
+  if (row.callId !== null) throw invalid('calendar_err_has_call')
+  if (row.allDay) throw invalid('calendar_err_call_needs_start')
+  if (row.rrule !== null || row.recurrenceId !== null) throw invalid('calendar_err_call_not_repeating')
   const owner = row.ownerId
-  const linked = optionalId(input.callId, 'A call id')
-  const externalUrl = optionalId(input.externalUrl, 'A call link')
-  if (linked !== null && externalUrl !== null) throw invalid('Link a call or give another provider’s link, not both.')
+  const linked = optionalId(input.callId, label('calendar_label_call_id'))
+  const externalUrl = optionalId(input.externalUrl, label('calendar_label_call_link'))
+  if (linked !== null && externalUrl !== null) throw invalid('calendar_err_call_or_link')
   const agenda = input.agenda !== undefined && input.agenda.length > 0 ? input.agenda : undefined
-  if (linked !== null && agenda !== undefined) throw invalid('A linked call keeps its own agenda: set it in the call, not with the link.')
+  if (linked !== null && agenda !== undefined) throw invalid('calendar_err_linked_call_agenda')
   const calls = callsOf(d)
   let callId: string
   let invited = 0
   if (linked !== null) {
-    if (!(await calls.canJoin(owner, linked))) throw new CalendarError('not_found', 'call not found')
+    if (!(await calls.canJoin(owner, linked))) throw new CalendarError('not_found', 'calendar_err_call_not_found')
     callId = linked
   } else {
     const memberIds = guests.filter((g) => g.memberId !== null && g.rsvp !== 'declined').map((g) => g.memberId!)
@@ -107,8 +108,8 @@ export async function addCall(
     if (memberIds.length === 0 && emails.length === 0) {
       throw invalid(
         guests.some((g) => g.origin === 'sync')
-          ? 'The guests of this event come from your connected calendar, and Calendar never emails them: invite the people to send the call link to (Invite to call).'
-          : 'Add a guest first: a call needs someone to call.',
+          ? 'calendar_err_synced_guests_not_mailed'
+          : 'calendar_err_add_guest_first',
       )
     }
     const booked = await calls.book(owner, {
@@ -139,7 +140,7 @@ export async function removeCall(d: CalendarDeps, actor: Actor, rawId: unknown):
   const v = await viewerOf(d, actor)
   const { row, guests } = await visibleRow(d, v, rawId)
   assertOwner(v, row)
-  if (row.callId === null) throw invalid('This event has no call.')
+  if (row.callId === null) throw invalid('calendar_err_no_call')
   const outcome = await cancelCallOf(d, row)
   const at = d.now ? d.now() : new Date()
   await d.store.updateEvent(row.id, { callId: null, updatedAt: at })
@@ -187,11 +188,11 @@ export async function inviteToCall(
   const v = await viewerOf(d, actor)
   const { row, guests: before } = await visibleRow(d, v, rawId)
   assertOwner(v, row)
-  if (!Array.isArray(input.guests) || input.guests.length === 0) throw invalid('Give at least one email address to send the meeting link to.')
+  if (!Array.isArray(input.guests) || input.guests.length === 0) throw invalid('calendar_err_call_link_address')
   callsOf(d)
-  const externalUrl = optionalId(input.externalUrl, 'A call link')
+  const externalUrl = optionalId(input.externalUrl, label('calendar_label_call_link'))
   if (row.callId !== null && externalUrl !== null) {
-    throw invalid('This event already has a call: the link goes to its guests; remove the call first to use another provider.')
+    throw invalid('calendar_err_has_call_other_provider')
   }
   const kept = before.map((g) => (g.memberId !== null ? { memberId: g.memberId, role: g.role } : { email: g.email!, name: g.name ?? undefined, role: g.role }))
   const had = new Set(before.filter((g) => g.email !== null).map((g) => g.email!))
@@ -228,7 +229,7 @@ export type CallEventInput = {
  * outside the company are not added: Calls already emailed them the link.
  */
 export async function placeCallEvent(d: CalendarDeps, userId: string, input: CallEventInput): Promise<EventDto> {
-  if (!(await callsOf(d).canJoin(userId, input.callId))) throw new CalendarError('not_found', 'call not found')
+  if (!(await callsOf(d).canJoin(userId, input.callId))) throw new CalendarError('not_found', 'calendar_err_call_not_found')
   const start = localOf(input.startsAt, input.timeZone)
   const end = localOf(input.endsAt, input.timeZone)
   return createEvent(d, { kind: 'user', userId }, {

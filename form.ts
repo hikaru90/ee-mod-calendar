@@ -36,7 +36,7 @@ export const NO_REPEAT: RepeatForm = { freq: 'none', interval: 1, days: [], end:
 /** The nth weekday a day is in its month (`YYYY-MM-DD`): 1..4, or -1 (the last) after the 28th. */
 export function monthlyWeekdayOf(day: string): { nth: number; day: Weekday } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
-  if (!m) throw new CalendarError('invalid', `not a day: ${JSON.stringify(day)}`)
+  if (!m) throw new CalendarError('invalid', 'calendar_err_not_a_day', { got: JSON.stringify(day) })
   const date = Number(m[3])
   const weekday = WEEKDAYS[(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, date)).getUTCDay() + 6) % 7]
   return { nth: date > 28 ? -1 : Math.ceil(date / 7), day: weekday }
@@ -71,11 +71,11 @@ export function repeatToRrule(form: RepeatForm, startDay: string): string | null
     else r.byMonthDay = Number(startDay.slice(8, 10))
   }
   if (form.end === 'on') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.until)) throw new CalendarError('invalid', 'Say on which day the repeating ends.')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.until)) throw new CalendarError('invalid', 'calendar_err_repeat_until')
     r.until = { kind: 'day', day: form.until }
   }
   if (form.end === 'after') {
-    if (!Number.isInteger(form.count) || form.count < 1) throw new CalendarError('invalid', 'Say after how many times the repeating ends.')
+    if (!Number.isInteger(form.count) || form.count < 1) throw new CalendarError('invalid', 'calendar_err_repeat_count')
     r.count = form.count
   }
   return formatRrule(r)
@@ -285,9 +285,9 @@ function agendaOf(raw: string): Array<{ title: string; plannedMinutes: number | 
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new CalendarError('invalid', 'The agenda could not be read: send it again.')
+    throw new CalendarError('invalid', 'calendar_err_agenda_unreadable')
   }
-  if (!Array.isArray(parsed)) throw new CalendarError('invalid', 'The agenda is a list of points.')
+  if (!Array.isArray(parsed)) throw new CalendarError('invalid', 'calendar_err_agenda_list')
   return parsed as Array<{ title: string; plannedMinutes: number | null }>
 }
 

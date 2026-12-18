@@ -23,7 +23,7 @@ const CODE: Record<CallsRefusalCode, CalendarError['code']> = {
 function refusal(out: { code: CallsRefusalCode; message: string }): CalendarError {
   const code = CODE[out.code]
   if (!code) throw new Error(`calendar: unmapped Calls error code "${out.code}"`)
-  return new CalendarError(code, `Calls: ${out.message}`)
+  return new CalendarError(code, 'calendar_err_calls', { reason: out.message })
 }
 
 const scheduler = () => calendarContext().ports.get<CallsScheduler>('calls.scheduler')

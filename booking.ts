@@ -1,6 +1,7 @@
 import type { BookingPageRow, BookingRow, BookingStore, BookingWindow } from './booking-store'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { CalendarError } from './errors'
+import { CalendarError, label, type CalendarErrorParam } from './errors'
+import type { CalendarErrorKey } from './error-messages'
 import { createEventWithCall } from './event-calls'
 import { freeBusy, membersById, personOf, viewerOf, type Actor, type CalendarDeps } from './service'
 import { addDays, isTimeZone, localOf, parseWall, wallToInstant, weekdayOf } from './time'
@@ -51,8 +52,8 @@ export type BookingDto = { id: string; pageId: string; eventId: string | null; g
 
 export type PublicBookingView = { title: string; hostName: string; durationMinutes: number; timeZone: string; slots: string[] }
 
-const invalid = (message: string) => new CalendarError('invalid', message)
-const notFound = () => new CalendarError('not_found', 'This booking page does not exist.')
+const invalid = (key: CalendarErrorKey, params?: Record<string, CalendarErrorParam>) => new CalendarError('invalid', key, params)
+const notFound = () => new CalendarError('not_found', 'calendar_err_booking_page_missing')
 const now = (d: CalendarDeps) => (d.now ? d.now() : new Date())
 const newId = (d: CalendarDeps) => (d.newId ? d.newId() : randomUUID())
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -64,35 +65,35 @@ export const bookingPath = (slug: string) => `/book/${slug}`
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
-function intIn(value: unknown, label: string, min: number, max: number): number {
+function intIn(value: unknown, label: CalendarErrorParam, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-    throw invalid(`${label} must be a whole number from ${min} to ${max}, got ${JSON.stringify(value ?? null)}`)
+    throw invalid('calendar_err_whole_number', { label, min, max, got: JSON.stringify(value ?? null) })
   }
   return value
 }
 
 function parseTitle(value: unknown): string {
-  if (typeof value !== 'string' || value.trim() === '') throw invalid('Give the booking page a title.')
-  if (value.trim().length > CALENDAR_LIMITS.title) throw invalid(`A title can be at most ${CALENDAR_LIMITS.title} characters.`)
+  if (typeof value !== 'string' || value.trim() === '') throw invalid('calendar_err_booking_title')
+  if (value.trim().length > CALENDAR_LIMITS.title) throw invalid('calendar_err_title_too_long', { max: CALENDAR_LIMITS.title })
   return value.trim()
 }
 
 function parseWindows(value: unknown): BookingWindow[] {
-  if (!Array.isArray(value) || value.length === 0) throw invalid('Give at least one bookable window ({ weekday, start, end }).')
-  if (value.length > BOOKING_LIMITS.windows) throw invalid(`At most ${BOOKING_LIMITS.windows} windows.`)
+  if (!Array.isArray(value) || value.length === 0) throw invalid('calendar_err_booking_windows')
+  if (value.length > BOOKING_LIMITS.windows) throw invalid('calendar_err_booking_windows_max', { max: BOOKING_LIMITS.windows })
   return value.map((raw: unknown) => {
     const w = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-    const weekday = intIn(w.weekday, 'A window’s weekday (Monday = 0 … Sunday = 6)', 0, 6)
+    const weekday = intIn(w.weekday, label('calendar_label_window_weekday'), 0, 6)
     if (typeof w.start !== 'string' || !HHMM.test(w.start) || typeof w.end !== 'string' || !HHMM.test(w.end)) {
-      throw invalid('A window’s start and end are times HH:mm.')
+      throw invalid('calendar_err_window_times')
     }
-    if (minutes(w.end) <= minutes(w.start)) throw invalid('A window ends after it starts.')
+    if (minutes(w.end) <= minutes(w.start)) throw invalid('calendar_err_window_order')
     return { weekday, start: w.start, end: w.end }
   })
 }
 
 function parseZone(value: unknown): string {
-  if (!isTimeZone(value)) throw invalid(`timeZone must be an IANA time zone, got ${JSON.stringify(value ?? null)}`)
+  if (!isTimeZone(value)) throw invalid('calendar_err_booking_zone', { got: JSON.stringify(value ?? null) })
   return value
 }
 
@@ -133,7 +134,7 @@ export type BookingPageInput = {
 export async function createBookingPage(d: BookingDeps, actor: Actor, input: BookingPageInput): Promise<BookingPageDto> {
   const v = await viewerOf(d.calendar, actor)
   const owner = personOf(v)
-  if ((await d.bookings.pagesOf(owner)).length >= BOOKING_LIMITS.pagesPerMember) throw invalid(`At most ${BOOKING_LIMITS.pagesPerMember} booking pages per person.`)
+  if ((await d.bookings.pagesOf(owner)).length >= BOOKING_LIMITS.pagesPerMember) throw invalid('calendar_err_booking_pages_max', { max: BOOKING_LIMITS.pagesPerMember })
   const at = now(d.calendar)
   const row: BookingPageRow = {
     id: newId(d.calendar),
@@ -159,7 +160,7 @@ async function ownPage(d: BookingDeps, actor: Actor, rawId: unknown): Promise<{ 
   const v = await viewerOf(d.calendar, actor)
   const owner = personOf(v)
   const row = typeof rawId === 'string' ? await d.bookings.getPage(rawId) : null
-  if (!row || row.ownerId !== owner) throw new CalendarError('not_found', 'booking page not found')
+  if (!row || row.ownerId !== owner) throw new CalendarError('not_found', 'calendar_err_booking_page_not_found')
   return { row, principalId: v.principalId }
 }
 
@@ -173,11 +174,11 @@ export async function updateBookingPage(d: BookingDeps, actor: Actor, rawId: unk
   if (input.horizonDays !== undefined) patch.horizonDays = intIn(input.horizonDays, 'horizonDays', 1, BOOKING_LIMITS.maxHorizonDays)
   if (input.noticeMinutes !== undefined) patch.noticeMinutes = intIn(input.noticeMinutes, 'noticeMinutes', 0, BOOKING_LIMITS.maxNoticeMinutes)
   if (input.active !== undefined) {
-    if (typeof input.active !== 'boolean') throw invalid('active must be true or false')
+    if (typeof input.active !== 'boolean') throw invalid('calendar_err_active_bool')
     patch.active = input.active
   }
   const fields = Object.keys(patch)
-  if (fields.length === 0) throw invalid('Nothing to change.')
+  if (fields.length === 0) throw invalid('calendar_err_nothing_to_change')
   const at = now(d.calendar)
   await d.bookings.updatePage(row.id, { ...patch, updatedAt: at })
   await d.calendar.audit({ type: 'calendar.booking_page_updated', principalId, payload: { id: row.id, fields } })
@@ -267,13 +268,13 @@ export async function bookSlot(
 ): Promise<{ booking: BookingDto }> {
   const page = await publicPage(d, slug)
   const name = typeof input.name === 'string' ? input.name.trim() : ''
-  if (name === '' || name.length > CALENDAR_LIMITS.attendeeName) throw invalid('Give your name.')
+  if (name === '' || name.length > CALENDAR_LIMITS.attendeeName) throw invalid('calendar_err_give_name')
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
-  if (!EMAIL.test(email) || email.length > CALENDAR_LIMITS.email) throw invalid('Give a valid email address.')
+  if (!EMAIL.test(email) || email.length > CALENDAR_LIMITS.email) throw invalid('calendar_err_give_email')
   const start = typeof input.start === 'string' ? new Date(input.start) : null
-  if (!start || Number.isNaN(start.getTime())) throw invalid('Pick a time.')
+  if (!start || Number.isNaN(start.getTime())) throw invalid('calendar_err_pick_time')
   if (!(await freeSlots(d, page)).some((s) => s.getTime() === start.getTime())) {
-    throw invalid('This time is no longer free. Pick another one.')
+    throw invalid('calendar_err_time_taken')
   }
   const end = new Date(start.getTime() + page.durationMinutes * 60_000)
   const row: BookingRow = {
@@ -286,7 +287,7 @@ export async function bookSlot(
     endsAt: end,
     createdAt: now(d.calendar),
   }
-  if (!(await d.bookings.insertBooking(row))) throw invalid('This time is no longer free. Pick another one.')
+  if (!(await d.bookings.insertBooking(row))) throw invalid('calendar_err_time_taken')
   try {
     const wall = (at: Date) => {
       const l = localOf(at, page.timeZone)

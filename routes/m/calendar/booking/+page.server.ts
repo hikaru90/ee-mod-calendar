@@ -15,9 +15,9 @@ export const _deps = {
   now: () => new Date(),
 }
 
-export const load = (async ({ locals, url }) => {
+export const load = (async ({ locals, url, request }) => {
   const actor = personActor(locals.user)
-  return calendarLoad('Opening the booking pages', async () => {
+  return calendarLoad({ request, locals }, 'Opening the booking pages', async () => {
     const d = await _deps.booking()
     const now = _deps.now().getTime()
     return {
@@ -33,21 +33,21 @@ export const actions = {
   createBookingPage: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('createBookingPage', 'Making a booking page', async () => ({
+    return calendarAction({ request, locals }, 'createBookingPage', 'Making a booking page', async () => ({
       page: await createBookingPage(await _deps.booking(), actor, bookingFormInput(form)),
     }))
   },
   updateBookingPage: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('updateBookingPage', 'Changing a booking page', async () => ({
+    return calendarAction({ request, locals }, 'updateBookingPage', 'Changing a booking page', async () => ({
       page: await updateBookingPage(await _deps.booking(), actor, form.get('id'), bookingFormInput(form)),
     }))
   },
   setBookingActive: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('setBookingActive', 'Switching a booking page on or off', async () => ({
+    return calendarAction({ request, locals }, 'setBookingActive', 'Switching a booking page on or off', async () => ({
       page: await updateBookingPage(await _deps.booking(), actor, form.get('id'), { active: form.get('active') === 'true' }),
     }))
   },

@@ -64,28 +64,28 @@ async function liveProposalDeps() {
   return proposalDeps()
 }
 
+/** The address's view parameter (a name in the URL, the same in every language). */
+const VIEW_PARAM = 'view'
+
 const zoneList = (): string[] =>
   [...Intl.supportedValuesOf('timeZone'), 'UTC'].filter((z, i, all) => all.indexOf(z) === i)
 
-export const load = (async ({ locals, url }) => {
+export const load = (async ({ locals, url, request }) => {
   const actor = personActor(locals.user)
-  return calendarLoad('Opening the calendar', async () => {
+  return calendarLoad({ request, locals }, 'Opening the calendar', async () => {
     const d = await liveCalendarDeps()
     const { timeZoneFor } = await import('../../../live')
     const timeZone = await timeZoneFor(actor.userId)
     let view
     try {
-      view = parseView(url.searchParams.get('view'))
-    } catch (err) {
-      throw new CalendarError('invalid', err instanceof Error ? err.message : String(err))
+      view = parseView(url.searchParams.get(VIEW_PARAM))
+    } catch {
+      throw new CalendarError('invalid', 'calendar_err_one_of', { label: VIEW_PARAM, allowed: 'day, week, month', got: JSON.stringify(url.searchParams.get(VIEW_PARAM)) })
     }
     const today = todayIn(timeZone)
     const rawDate = url.searchParams.get('date')
     if (rawDate !== null && !parseDay(rawDate))
-      throw new CalendarError(
-        'invalid',
-        `date must be a day (YYYY-MM-DD), got ${JSON.stringify(rawDate)}`,
-      )
+      throw new CalendarError('invalid', 'calendar_err_view_date', { got: JSON.stringify(rawDate) })
     const date = rawDate ?? today
     const range = viewRange(view, date, timeZone)
     // Availability: the day, or the week (a month view shows the week of its date).
@@ -148,10 +148,7 @@ export const load = (async ({ locals, url }) => {
 function editProposalOf(proposals: Array<{ id: string }>, id: string | null): string | null {
   if (id === null) return null
   if (!proposals.some((p) => p.id === id))
-    throw new CalendarError(
-      'not_found',
-      'This appointment is no longer open: it was accepted or dismissed.',
-    )
+    throw new CalendarError('not_found', 'calendar_err_proposal_gone')
   return id
 }
 
@@ -163,7 +160,7 @@ async function asPerson(actor: { userId: string }, tool: string, input: Record<s
   const { randomUUID } = await import('node:crypto')
   const host = pageHost()
   const member = await host.member(actor.userId)
-  if (!member) throw new CalendarError('forbidden', 'Only a member of this company changes its calendar.')
+  if (!member) throw new CalendarError('forbidden', 'calendar_err_member_changes_only')
   try {
     return await host.run(tool, input, {
       principal: { id: actor.userId, kind: 'human', roles: member.roles },
@@ -171,7 +168,7 @@ async function asPerson(actor: { userId: string }, tool: string, input: Record<s
     })
   } catch (err) {
     if (toolErrorCode(err) === 'invalid_input')
-      throw new CalendarError('invalid', (err as Error).message, { cause: err })
+      throw CalendarError.said('invalid', (err as Error).message, { cause: err })
     throw err
   }
 }
@@ -189,7 +186,7 @@ export const actions = {
   parse: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('parse', 'Filling in an event from a description', async () => {
+    return calendarAction({ request, locals }, 'parse', 'Filling in an event from a description', async () => {
       const out = (await asPerson(actor, 'calendar.event_parse', {
         text: text(form, 'text'),
         time_zone: text(form, 'timeZone'),
@@ -201,7 +198,7 @@ export const actions = {
   save: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('save', 'Saving an event in the calendar', async () => {
+    return calendarAction({ request, locals }, 'save', 'Saving an event in the calendar', async () => {
       const { id, occurrenceStart, proposalId, withCall, hadCall, agenda, input } = eventFormInput(form)
       // An appointment from mail, edited: Save accepts it (the event + the invitation).
       if (proposalId !== null) {
@@ -235,7 +232,7 @@ export const actions = {
   delete: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('delete', 'Deleting an event in the calendar', async () => {
+    return calendarAction({ request, locals }, 'delete', 'Deleting an event in the calendar', async () => {
       const occurrenceStart = text(form, 'occurrenceStart')
       await deleteEvent(
         await liveCalendarDeps(),
@@ -253,7 +250,7 @@ export const actions = {
   respond: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('respond', 'Answering an event a colleague invited you to', async () => {
+    return calendarAction({ request, locals }, 'respond', 'Answering an event a colleague invited you to', async () => {
       await asPerson(actor, 'calendar.respond', { event_id: text(form, 'eventId'), response: text(form, 'response') })
       return { action: 'respond' as const, ok: true }
     })
@@ -262,7 +259,7 @@ export const actions = {
   acceptProposal: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction(
+    return calendarAction({ request, locals }, 
       'acceptProposal',
       'Accepting an appointment found in a mail',
       async () => {
@@ -274,7 +271,7 @@ export const actions = {
   dismissProposal: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction(
+    return calendarAction({ request, locals }, 
       'dismissProposal',
       'Dismissing an appointment found in a mail',
       async () => {
@@ -287,7 +284,7 @@ export const actions = {
   preferences: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction(
+    return calendarAction({ request, locals }, 
       'preferences',
       'Saving the default visibility of new events',
       async () => {
@@ -300,7 +297,7 @@ export const actions = {
   reminder: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('reminder', 'Saving the calendar reminder setting', async () => {
+    return calendarAction({ request, locals }, 'reminder', 'Saving the calendar reminder setting', async () => {
       await setReminderMinutes(await liveCalendarDeps(), actor, text(form, 'reminderMinutes'))
       return { action: 'reminder' as const, ok: true }
     })
@@ -309,7 +306,7 @@ export const actions = {
   connectCalendar: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    const out = await calendarAction('sync', 'Connecting a calendar', async () => {
+    const out = await calendarAction({ request, locals }, 'sync', 'Connecting a calendar', async () => {
       const { connectStart } = await import('../../../sync/connections')
       return connectStart(await liveSyncDeps(), actor.userId, text(form, 'provider'))
     })
@@ -320,11 +317,11 @@ export const actions = {
   syncCalendar: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('sync', 'Syncing a connected calendar', async () => {
+    return calendarAction({ request, locals }, 'sync', 'Syncing a connected calendar', async () => {
       const { syncNow } = await import('../../../sync/connections')
       const results = await syncNow(await liveSyncDeps(), actor.userId, text(form, 'provider'))
       const failed = results.find((r) => !r.ok)
-      if (failed && !failed.ok) throw new CalendarError('upstream', failed.error)
+      if (failed && !failed.ok) throw CalendarError.said('upstream', failed.error)
       return { action: 'sync' as const, ok: true }
     })
   },
@@ -332,7 +329,7 @@ export const actions = {
   disconnectCalendar: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('sync', 'Disconnecting a calendar', async () => {
+    return calendarAction({ request, locals }, 'sync', 'Disconnecting a calendar', async () => {
       const { disconnect } = await import('../../../sync/connections')
       await disconnect(await liveSyncDeps(), actor.userId, text(form, 'provider'))
       return { action: 'sync' as const, ok: true }
@@ -342,7 +339,7 @@ export const actions = {
   weekView: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('weekView', 'Switching between the work week and the full week', async () => {
+    return calendarAction({ request, locals }, 'weekView', 'Switching between the work week and the full week', async () => {
       await setWeekView(await liveCalendarDeps(), actor, text(form, 'week'))
       return { action: 'weekView' as const, ok: true }
     })
@@ -351,7 +348,7 @@ export const actions = {
   workDays: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('workDays', 'Saving the company’s work days', async () => {
+    return calendarAction({ request, locals }, 'workDays', 'Saving the company’s work days', async () => {
       await setWorkDays(await liveCalendarDeps(), actor, form.getAll('day'))
       return { action: 'workDays' as const, ok: true }
     })
@@ -360,7 +357,7 @@ export const actions = {
   showColleagues: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('showColleagues', 'Switching colleagues’ events in the calendar', async () => {
+    return calendarAction({ request, locals }, 'showColleagues', 'Switching colleagues’ events in the calendar', async () => {
       await setShowColleagues(await liveCalendarDeps(), actor, text(form, 'showColleagues'))
       return { action: 'showColleagues' as const, ok: true }
     })
@@ -369,7 +366,7 @@ export const actions = {
   weekNumbers: async ({ locals, request }) => {
     const actor = personActor(locals.user)
     const form = await request.formData()
-    return calendarAction('weekNumbers', 'Switching week numbers in the calendar', async () => {
+    return calendarAction({ request, locals }, 'weekNumbers', 'Switching week numbers in the calendar', async () => {
       await setShowWeekNumbers(await liveCalendarDeps(), actor, text(form, 'weekNumbers'))
       return { action: 'weekNumbers' as const, ok: true }
     })

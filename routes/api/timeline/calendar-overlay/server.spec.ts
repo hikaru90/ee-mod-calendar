@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { bindTestReaderLocale } from 'eigen-sdk/official/test-kernel'
 import { GET } from './+server'
 
 const { listExternalBusyBlocksMock } = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ vi.mock('../../../../external-calendar', () => ({
 
 function event(overrides: { user?: { id: string } | null; search?: string } = {}) {
   return {
+    request: new Request('http://localhost/api/timeline/calendar-overlay'),
     locals: { user: overrides.user === undefined ? { id: 'u1' } : overrides.user },
     url: new URL(`http://localhost/api/timeline/calendar-overlay${overrides.search ?? ''}`),
   } as Parameters<typeof GET>[0]
@@ -19,6 +21,15 @@ function event(overrides: { user?: { id: string } | null; search?: string } = {}
 describe('GET /api/timeline/calendar-overlay', () => {
   it('returns 401 when unauthenticated', async () => {
     await expect(GET(event({ user: null }))).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('says the refusal in the reader’s language', async () => {
+    bindTestReaderLocale('en', { people: { u1: 'de' } })
+    try {
+      await expect(GET(event())).rejects.toMatchObject({ status: 400, body: { message: 'rangeStart und rangeEnd sind Pflicht (ISO-Zeitpunkte)' } })
+    } finally {
+      bindTestReaderLocale('en')
+    }
   })
 
   it('returns 400 when range params are missing', async () => {

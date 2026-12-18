@@ -46,7 +46,7 @@ export type Fetch = typeof fetch
 
 export function parseProvider(raw: unknown): SyncProvider {
   if (typeof raw === 'string' && (SYNC_PROVIDERS as readonly string[]).includes(raw)) return raw as SyncProvider
-  throw new CalendarError('invalid', `provider must be one of ${SYNC_PROVIDERS.join(', ')}, got ${JSON.stringify(raw)}`)
+  throw new CalendarError('invalid', 'calendar_err_provider', { allowed: SYNC_PROVIDERS.join(', '), got: JSON.stringify(raw) ?? 'undefined' })
 }
 
 /** A host OAuth refusal in calendar's terms (same code and message), so tools and pages map it as before. */
@@ -55,7 +55,7 @@ export async function asCalendar<T>(run: () => Promise<T>): Promise<T> {
     return await run()
   } catch (err) {
     const code = oauthErrorCode(err)
-    if (code !== null) throw new CalendarError(code, (err as Error).message, { cause: err })
+    if (code !== null) throw CalendarError.said(code, (err as Error).message, { cause: err })
     throw err
   }
 }

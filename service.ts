@@ -3,7 +3,8 @@ import type { CalendarMeetingsHook } from './meetings'
 import type { AttendeeRow, CalendarStore, EventPatch, EventRow } from './store'
 import { randomUUID } from 'node:crypto'
 import type { MemberRole, ModulePrivacyView } from 'eigen-sdk/official'
-import { CalendarError } from './errors'
+import { CalendarError, label, type CalendarErrorParam } from './errors'
+import type { CalendarErrorKey } from './error-messages'
 import { expandSeries, formatRrule, isInstanceStart, parseRrule, RecurrenceError, seriesEnd, WEEKDAYS, type Recurrence, type SeriesTiming, type Weekday } from './recurrence'
 import { dayStart, isTimeZone, localSpan, parseDay, parseWall, wallToInstant } from './time'
 import {
@@ -124,31 +125,31 @@ export type InstanceScope = { occurrenceStart?: unknown }
 
 const now = (d: CalendarDeps) => (d.now ? d.now() : new Date())
 const newId = (d: CalendarDeps) => (d.newId ? d.newId() : randomUUID())
-const invalid = (message: string) => new CalendarError('invalid', message)
+const invalid = (key: CalendarErrorKey, params?: Record<string, CalendarErrorParam>) => new CalendarError('invalid', key, params)
 
 // ── boundary parsing (fail loud with the constraint) ──────────────────────────
 
 function parseTitle(value: unknown): string {
-  if (typeof value !== 'string' || value.trim() === '') throw invalid('Give the event a title.')
+  if (typeof value !== 'string' || value.trim() === '') throw invalid('calendar_err_event_title')
   const title = value.trim()
-  if (title.length > CALENDAR_LIMITS.title) throw invalid(`A title can be at most ${CALENDAR_LIMITS.title} characters.`)
+  if (title.length > CALENDAR_LIMITS.title) throw invalid('calendar_err_title_too_long', { max: CALENDAR_LIMITS.title })
   return title
 }
 
 /** Optional text: undefined = not sent, null or blank = clear it. */
-function optionalText(value: unknown, label: string, max: number, opts: { trim?: boolean } = {}): string | null | undefined {
+function optionalText(value: unknown, label: CalendarErrorParam, max: number, opts: { trim?: boolean } = {}): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null) return null
-  if (typeof value !== 'string') throw invalid(`${label} must be text`)
+  if (typeof value !== 'string') throw invalid('calendar_err_must_be_text', { label })
   if (value.trim() === '') return null
   const text = opts.trim === false ? value : value.trim()
-  if (text.length > max) throw invalid(`${label} can be at most ${max} characters.`)
+  if (text.length > max) throw invalid('calendar_err_text_too_long', { label, max })
   return text
 }
 
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], label: CalendarErrorParam): T {
   if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
-    throw invalid(`${label} must be one of ${allowed.join(', ')}, got ${JSON.stringify(value ?? null)}`)
+    throw invalid('calendar_err_one_of', { label, allowed: allowed.join(', '), got: JSON.stringify(value ?? null) })
   }
   return value as T
 }
@@ -159,25 +160,25 @@ type Timing = { startsAt: Date; endsAt: Date; timeZone: string; allDay: boolean 
 function parseTiming(input: EventInput, mode: 'create' | 'update'): Timing | undefined {
   const sent = [input.allDay, input.start, input.end, input.timeZone].filter((v) => v !== undefined).length
   if (sent === 0 && mode === 'update') return undefined
-  if (sent !== 4 && mode === 'update') throw invalid('Send start, end, allDay and timeZone together.')
-  if (input.allDay !== undefined && typeof input.allDay !== 'boolean') throw invalid('allDay must be true or false')
+  if (sent !== 4 && mode === 'update') throw invalid('calendar_err_timing_together')
+  if (input.allDay !== undefined && typeof input.allDay !== 'boolean') throw invalid('calendar_err_all_day_bool')
   if (!isTimeZone(input.timeZone)) {
-    throw invalid(`Say which time zone the event is in (an IANA name such as Europe/Berlin), got ${JSON.stringify(input.timeZone ?? null)}`)
+    throw invalid('calendar_err_event_zone', { got: JSON.stringify(input.timeZone ?? null) })
   }
   const timeZone = input.timeZone
   if (input.allDay === true) {
     const first = parseDay(input.start)
     const last = parseDay(input.end)
-    if (!first || !last) throw invalid('An all-day event’s start and end must be days (YYYY-MM-DD).')
-    if (last.compare(first) < 0) throw invalid('An event can’t end before it starts.')
+    if (!first || !last) throw invalid('calendar_err_all_day_days')
+    if (last.compare(first) < 0) throw invalid('calendar_err_end_before_start')
     return { startsAt: dayStart(first, timeZone), endsAt: dayStart(last.add({ days: 1 }), timeZone), timeZone, allDay: true }
   }
   const start = parseWall(input.start)
   const end = parseWall(input.end)
-  if (!start || !end) throw invalid('An event’s start and end must be wall times (YYYY-MM-DDTHH:mm).')
+  if (!start || !end) throw invalid('calendar_err_wall_times')
   const startsAt = wallToInstant(start, timeZone)
   const endsAt = wallToInstant(end, timeZone)
-  if (endsAt.getTime() <= startsAt.getTime()) throw invalid('An event must end after it starts.')
+  if (endsAt.getTime() <= startsAt.getTime()) throw invalid('calendar_err_end_after_start')
   return { startsAt, endsAt, timeZone, allDay: false }
 }
 
@@ -185,12 +186,12 @@ function parseTiming(input: EventInput, mode: 'create' | 'update'): Timing | und
 function parseRule(value: unknown): { text: string; rule: Recurrence } | null | undefined {
   if (value === undefined) return undefined
   if (value === null || value === '') return null
-  if (typeof value !== 'string') throw invalid('rrule must be RRULE text such as FREQ=WEEKLY;BYDAY=MO, or null')
+  if (typeof value !== 'string') throw invalid('calendar_err_rrule_text')
   try {
     const rule = parseRrule(value)
     return { text: formatRrule(rule), rule }
   } catch (err) {
-    if (err instanceof RecurrenceError) throw invalid(`The repeat rule can’t be used: ${err.message}`)
+    if (err instanceof RecurrenceError) throw invalid('calendar_err_rrule_unusable', { detail: err.message })
     throw err
   }
 }
@@ -200,27 +201,27 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 type GuestInput = { memberId: string | null; email: string | null; name: string | null; role: AttendeeRole }
 
 function parseAttendees(value: unknown, ownerId: string, members: Map<string, CalendarMember>): GuestInput[] {
-  if (!Array.isArray(value)) throw invalid('attendees must be a list of {memberId} or {email, name?}')
-  if (value.length > CALENDAR_LIMITS.attendees) throw invalid(`At most ${CALENDAR_LIMITS.attendees} guests per event.`)
+  if (!Array.isArray(value)) throw invalid('calendar_err_attendees_list')
+  if (value.length > CALENDAR_LIMITS.attendees) throw invalid('calendar_err_attendees_max', { max: CALENDAR_LIMITS.attendees })
   const out: GuestInput[] = []
   const seen = new Set<string>()
   for (const raw of value as unknown[]) {
     const g = (raw && typeof raw === 'object' ? raw : {}) as { memberId?: unknown; email?: unknown; name?: unknown; role?: unknown }
-    const role = g.role === undefined ? 'required' : oneOf(g.role, ATTENDEE_ROLES, 'A guest’s role')
+    const role = g.role === undefined ? 'required' : oneOf(g.role, ATTENDEE_ROLES, label('calendar_label_guest_role'))
     if ((g.memberId === undefined) === (g.email === undefined)) {
-      throw invalid('A guest is either a member of the company (memberId) or an email address (email).')
+      throw invalid('calendar_err_guest_kind')
     }
     if (g.memberId !== undefined) {
-      if (typeof g.memberId !== 'string' || !members.has(g.memberId)) throw invalid(`${JSON.stringify(g.memberId)} is not in the company`)
-      if (g.memberId === ownerId) throw invalid('You don’t invite yourself: it is your own event.')
+      if (typeof g.memberId !== 'string' || !members.has(g.memberId)) throw invalid('calendar_err_not_in_company', { id: JSON.stringify(g.memberId) })
+      if (g.memberId === ownerId) throw invalid('calendar_err_invite_self')
       if (seen.has(`m:${g.memberId}`)) continue
       seen.add(`m:${g.memberId}`)
       out.push({ memberId: g.memberId, email: null, name: null, role })
       continue
     }
     const email = typeof g.email === 'string' ? g.email.trim().toLowerCase() : ''
-    if (!EMAIL.test(email) || email.length > CALENDAR_LIMITS.email) throw invalid(`${JSON.stringify(g.email)} is not an email address`)
-    const name = optionalText(g.name, 'A guest’s name', CALENDAR_LIMITS.attendeeName) ?? null
+    if (!EMAIL.test(email) || email.length > CALENDAR_LIMITS.email) throw invalid('calendar_err_not_email', { email: JSON.stringify(g.email) })
+    const name = optionalText(g.name, label('calendar_label_guest_name'), CALENDAR_LIMITS.attendeeName) ?? null
     if (seen.has(`e:${email}`)) continue
     seen.add(`e:${email}`)
     out.push({ memberId: null, email, name, role })
@@ -232,14 +233,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function parseEventId(value: unknown): string {
   if (typeof value !== 'string' || !UUID.test(value.trim())) {
-    throw invalid(`id must be an event id (UUID), got ${JSON.stringify(value ?? null)}`)
+    throw invalid('calendar_err_event_id', { got: JSON.stringify(value ?? null) })
   }
   return value.trim().toLowerCase()
 }
 
 function parseInstant(value: unknown, label: string): Date {
   const at = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? new Date(value) : null
-  if (!at || Number.isNaN(at.getTime())) throw invalid(`${label} must be an ISO date-time, got ${JSON.stringify(value ?? null)}`)
+  if (!at || Number.isNaN(at.getTime())) throw invalid('calendar_err_iso_instant', { label, got: JSON.stringify(value ?? null) })
   return at
 }
 
@@ -247,9 +248,9 @@ function parseInstant(value: unknown, label: string): Date {
 export function parseRange(input: { from?: unknown; to?: unknown }): { from: Date; to: Date } {
   const from = parseInstant(input.from, 'from')
   const to = parseInstant(input.to, 'to')
-  if (to.getTime() <= from.getTime()) throw invalid('The range must end after it starts.')
+  if (to.getTime() <= from.getTime()) throw invalid('calendar_err_range_order')
   if (to.getTime() - from.getTime() > CALENDAR_LIMITS.rangeDays * 86_400_000) {
-    throw invalid(`A calendar read covers at most ${CALENDAR_LIMITS.rangeDays} days.`)
+    throw invalid('calendar_err_range_max', { days: CALENDAR_LIMITS.rangeDays })
   }
   return { from, to }
 }
@@ -260,13 +261,13 @@ export type Viewer = { principalId: string; userId: string | null }
 
 export async function viewerOf(d: CalendarDeps, actor: Actor): Promise<Viewer> {
   if (actor.kind === 'agent') return { principalId: actor.id, userId: null }
-  if (!(await d.roleOf(actor.userId))) throw new CalendarError('forbidden', 'Only people in the company have a calendar.')
+  if (!(await d.roleOf(actor.userId))) throw new CalendarError('forbidden', 'calendar_err_members_only')
   return { principalId: actor.userId, userId: actor.userId }
 }
 
 /** The person whose calendar this is (the agent on its own has none). */
 export function personOf(v: Viewer): string {
-  if (v.userId === null) throw new CalendarError('forbidden', 'The agent works in a person’s calendar; on its own it only sees availability.')
+  if (v.userId === null) throw new CalendarError('forbidden', 'calendar_err_agent_no_calendar')
   return v.userId
 }
 
@@ -290,11 +291,11 @@ export async function visibleRow(d: CalendarDeps, v: Viewer, rawId: unknown): Pr
     const guests = (await guestsByEvent(d, [row])).get(seriesKey(row)) ?? []
     if (row.ownerId === v.userId || isGuest(guests, v.userId)) return { row, guests }
   }
-  throw new CalendarError('not_found', 'event not found')
+  throw new CalendarError('not_found', 'calendar_err_event_not_found')
 }
 
 export function assertOwner(v: Viewer, row: EventRow): void {
-  if (row.ownerId !== v.userId) throw new CalendarError('forbidden', 'Only the person whose calendar it is changes or deletes this event.')
+  if (row.ownerId !== v.userId) throw new CalendarError('forbidden', 'calendar_err_owner_only')
 }
 
 // ── views ─────────────────────────────────────────────────────────────────────
@@ -507,10 +508,10 @@ export async function freeBusy(
   const window = parseRange(input)
   const v = await viewerOf(d, actor)
   const members = await membersById(d)
-  if (!Array.isArray(input.memberIds) || input.memberIds.length === 0) throw invalid('Say whose availability to show (memberIds).')
-  if (input.memberIds.length > CALENDAR_LIMITS.freeBusyMembers) throw invalid(`At most ${CALENDAR_LIMITS.freeBusyMembers} people at once.`)
+  if (!Array.isArray(input.memberIds) || input.memberIds.length === 0) throw invalid('calendar_err_free_busy_whom')
+  if (input.memberIds.length > CALENDAR_LIMITS.freeBusyMembers) throw invalid('calendar_err_free_busy_max', { max: CALENDAR_LIMITS.freeBusyMembers })
   const ids = [...new Set(input.memberIds as unknown[])].map((id) => {
-    if (typeof id !== 'string' || !members.has(id)) throw invalid(`${JSON.stringify(id)} is not in the company`)
+    if (typeof id !== 'string' || !members.has(id)) throw invalid('calendar_err_not_in_company', { id: JSON.stringify(id) })
     return id
   })
   const rows = await d.store.inRange(ids, window.from, window.to)
@@ -563,7 +564,7 @@ export async function showWeekNumbers(d: CalendarDeps, actor: Actor): Promise<bo
 
 /** `raw` is the switch's value: "on" or "off". */
 export async function setShowWeekNumbers(d: CalendarDeps, actor: Actor, raw: unknown): Promise<boolean> {
-  const on = oneOf(raw, ['on', 'off'] as const, 'Week numbers') === 'on'
+  const on = oneOf(raw, ['on', 'off'] as const, label('calendar_label_week_numbers')) === 'on'
   const v = await viewerOf(d, actor)
   await d.store.setWeekNumbers(personOf(v), on, now(d))
   await d.audit({ type: 'calendar.week_numbers_set', principalId: v.principalId, payload: { on } })
@@ -577,7 +578,7 @@ export async function weekView(d: CalendarDeps, actor: Actor): Promise<WeekView>
 }
 
 export async function setWeekView(d: CalendarDeps, actor: Actor, raw: unknown): Promise<WeekView> {
-  const week = oneOf(raw, WEEK_VIEWS, 'The week view')
+  const week = oneOf(raw, WEEK_VIEWS, label('calendar_label_week_view'))
   const v = await viewerOf(d, actor)
   await d.store.setFullWeek(personOf(v), week === 'full', now(d))
   await d.audit({ type: 'calendar.week_view_set', principalId: v.principalId, payload: { week } })
@@ -592,7 +593,7 @@ export async function showColleagues(d: CalendarDeps, actor: Actor): Promise<boo
 
 /** `raw` is the switch's value: "on" or "off". */
 export async function setShowColleagues(d: CalendarDeps, actor: Actor, raw: unknown): Promise<boolean> {
-  const on = oneOf(raw, ['on', 'off'] as const, "Show colleagues' events") === 'on'
+  const on = oneOf(raw, ['on', 'off'] as const, label('calendar_label_show_colleagues')) === 'on'
   const v = await viewerOf(d, actor)
   await d.store.setShowColleagues(personOf(v), on, now(d))
   await d.audit({ type: 'calendar.show_colleagues_set', principalId: v.principalId, payload: { on } })
@@ -612,9 +613,9 @@ export async function canSetWorkDays(d: CalendarDeps, actor: Actor): Promise<boo
 
 export async function setWorkDays(d: CalendarDeps, actor: Actor, raw: unknown): Promise<Weekday[]> {
   const v = await viewerOf(d, actor)
-  if (!(await canSetWorkDays(d, actor))) throw new CalendarError('forbidden', 'Only the owner and admins set the company’s work days.')
-  if (!Array.isArray(raw) || raw.length === 0) throw invalid('Choose at least one work day.')
-  const chosen = new Set(raw.map((day) => oneOf(day, WEEKDAYS, 'A work day')))
+  if (!(await canSetWorkDays(d, actor))) throw new CalendarError('forbidden', 'calendar_err_work_days_admins')
+  if (!Array.isArray(raw) || raw.length === 0) throw invalid('calendar_err_work_day_min')
+  const chosen = new Set(raw.map((day) => oneOf(day, WEEKDAYS, label('calendar_label_work_day'))))
   const days = WEEKDAYS.filter((day) => chosen.has(day))
   await d.store.setWorkDays(days, v.principalId, now(d))
   await d.audit({ type: 'calendar.work_days_set', principalId: v.principalId, payload: { days } })
@@ -629,13 +630,13 @@ type Fields = Partial<Pick<EventRow, 'title' | 'notes' | 'location' | 'visibilit
 function parseFields(input: EventInput): Fields {
   const out: Fields = {}
   if (input.title !== undefined) out.title = parseTitle(input.title)
-  const notes = optionalText(input.notes, 'Notes', CALENDAR_LIMITS.notes, { trim: false })
+  const notes = optionalText(input.notes, label('calendar_label_notes'), CALENDAR_LIMITS.notes, { trim: false })
   if (notes !== undefined) out.notes = notes
-  const location = optionalText(input.location, 'A location', CALENDAR_LIMITS.location)
+  const location = optionalText(input.location, label('calendar_label_location'), CALENDAR_LIMITS.location)
   if (location !== undefined) out.location = location
   if (input.visibility !== undefined) out.visibility = oneOf(input.visibility, VISIBILITIES, 'visibility')
   if (input.status !== undefined) out.status = oneOf<EventStatus>(input.status, EVENT_STATUSES, 'status')
-  const callId = optionalText(input.callId, 'A call id', 200)
+  const callId = optionalText(input.callId, label('calendar_label_call_id'), 200)
   if (callId !== undefined) out.callId = callId
   return out
 }
@@ -721,11 +722,11 @@ export async function createEvent(d: CalendarDeps, actor: Actor, input: EventInp
 
 /** The series instance at `rawStart` (must be a real, not removed, instance). */
 function instanceAt(series: EventRow, rawStart: unknown): { start: Date; end: Date } {
-  if (series.rrule === null) throw invalid('This is not a recurring event: change it as a whole.')
+  if (series.rrule === null) throw invalid('calendar_err_not_recurring')
   const start = parseInstant(rawStart, 'occurrenceStart')
   const rule = storedRule(series)
   const removed = series.exdates.some((x) => x.getTime() === start.getTime())
-  if (removed || !isInstanceStart(timingOf(series), rule, start)) throw invalid('That time is not an instance of this series.')
+  if (removed || !isInstanceStart(timingOf(series), rule, start)) throw invalid('calendar_err_not_instance')
   const [inst] = expandSeries(timingOf(series), rule, { from: start, to: new Date(start.getTime() + 1) })
   if (!inst || inst.start.getTime() !== start.getTime()) throw new Error(`series ${series.id}: instance ${start.toISOString()} did not expand`)
   return inst
@@ -750,12 +751,12 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
   const changed = FIELD_ORDER.filter((f) =>
     f === 'time' ? timing !== undefined : f === 'rrule' ? rule !== undefined : f === 'attendees' ? guests !== undefined : f in fields,
   )
-  if (changed.length === 0) throw invalid('Nothing to change.')
+  if (changed.length === 0) throw invalid('calendar_err_nothing_to_change')
   const at = now(d)
 
   if (scope.occurrenceStart !== undefined) {
-    if (guests !== undefined) throw invalid('Guests are changed for all events of a series.')
-    if (rule !== undefined) throw invalid('The repeat rule is set for all events of a series.')
+    if (guests !== undefined) throw invalid('calendar_err_series_guests')
+    if (rule !== undefined) throw invalid('calendar_err_series_rule')
     const inst = instanceAt(row, scope.occurrenceStart)
     const existing = (await d.store.overrides(row.id)).find((o) => o.originalStart!.getTime() === inst.start.getTime())
     if (existing) {
@@ -787,7 +788,7 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
   }
 
   if (row.recurrenceId !== null && (guests !== undefined || rule !== undefined)) {
-    throw invalid('Guests and the repeat rule are set for all events of a series.')
+    throw invalid('calendar_err_series_guests_rule')
   }
   const patch: EventPatch = { ...fields, ...(timing ?? {}), updatedAt: at }
   const nextRule = rule === undefined ? (row.rrule === null ? null : { text: row.rrule, rule: storedRule(row) }) : rule
@@ -805,7 +806,7 @@ export async function updateEvent(d: CalendarDeps, actor: Actor, rawId: unknown,
   // (calls.reschedule; its people and guests are told), and the call moves first — when Calls refuses,
   // nothing is saved and Calls' reason is the answer. A call has one time: it can't go all-day or repeat.
   if (row.callId !== null && (ruleChanged || (timingMoved && nextTiming.allDay))) {
-    throw invalid('This event has a call, and a call has one start time: it can’t repeat or last all day. Remove the call first.')
+    throw invalid('calendar_err_call_one_time')
   }
   if (row.callId !== null && timingMoved) {
     if (!d.calls) throw new Error('calendar: no Calls port is wired (CalendarDeps.calls), so the call on this event cannot move with it')
@@ -901,9 +902,9 @@ export async function respondToEvent(d: CalendarDeps, actor: Actor, rawId: unkno
   const v = await viewerOf(d, actor)
   const response = oneOf(raw, RESPONSES, 'response')
   const { row, guests } = await visibleRow(d, v, rawId)
-  if (row.ownerId === v.userId) throw invalid('This is your own event: you organise it, so there is nothing to answer.')
+  if (row.ownerId === v.userId) throw invalid('calendar_err_own_event_answer')
   const mine = guests.find((g) => g.memberId === v.userId)
-  if (!mine) throw new CalendarError('not_found', 'event not found')
+  if (!mine) throw new CalendarError('not_found', 'calendar_err_event_not_found')
   const at = now(d)
   const next = guests.map((g) => (g.id === mine.id ? { ...g, rsvp: response, updatedAt: at } : g))
   if (mine.rsvp !== response) {

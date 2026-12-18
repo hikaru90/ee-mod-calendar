@@ -174,9 +174,9 @@ export async function parseEventText(
   request: { text: string; timeZone: string },
 ): Promise<ParsedEvent> {
   const text = request.text.trim()
-  if (text === '') throw new CalendarError('invalid', 'Describe the event first, e.g. "next Tuesday from 2 to 3, lunch with Ana".')
-  if (text.length > EVENT_PARSE_LIMITS.text) throw new CalendarError('invalid', `Keep the description under ${EVENT_PARSE_LIMITS.text} characters.`)
-  if (!isTimeZone(request.timeZone)) throw new CalendarError('invalid', `Not a time zone: ${JSON.stringify(request.timeZone)}.`)
+  if (text === '') throw new CalendarError('invalid', 'calendar_err_describe_first')
+  if (text.length > EVENT_PARSE_LIMITS.text) throw new CalendarError('invalid', 'calendar_err_description_too_long', { max: EVENT_PARSE_LIMITS.text })
+  if (!isTimeZone(request.timeZone)) throw new CalendarError('invalid', 'calendar_err_not_time_zone', { zone: JSON.stringify(request.timeZone) })
 
   const local = localOf(deps.now(), request.timeZone)
   const today = local.day
@@ -261,6 +261,6 @@ export const liveEventDecide: EventDecide = {
 }
 
 function picked(kind: string, r: { outcome: string; choice?: string; distribution?: Record<string, number> | null }): EventPick {
-  if (r.outcome !== 'decided' || typeof r.choice !== 'string') throw new CalendarError('upstream', `${kind}: Jev gave no answer (${r.outcome}).`)
+  if (r.outcome !== 'decided' || typeof r.choice !== 'string') throw new CalendarError('upstream', 'calendar_err_no_decision', { kind, outcome: r.outcome })
   return { choice: r.choice, distribution: r.distribution ?? { [r.choice]: 1 } }
 }
