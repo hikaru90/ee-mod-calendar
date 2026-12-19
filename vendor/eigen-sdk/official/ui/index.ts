@@ -305,3 +305,12 @@ export {
   type ViewKind,
   type ViewState,
 } from './core/src/lib/components/records'
+// ── appended (calendar redesign, owner 2026-12-19): one height and one chevron for every field ──────
+/**
+ * The browser's drop-down dressed like Input (same height, border, radius; the chevron sits inside),
+ * for a few fixed choices; `Combobox` for a long list found by typing (time zones). The guest picker's
+ * contacts answer is `GuestSuggestion` (email.recipient_suggest's shape).
+ */
+export { NativeSelect } from './core/src/lib/components/ui/native-select'
+export { Combobox, type ComboboxItem } from './core/src/lib/components/ui/combobox'
+export type { GuestSuggestion } from './core/src/lib/components/event-form/email-guest'

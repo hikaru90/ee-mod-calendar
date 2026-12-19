@@ -128,6 +128,25 @@ function plusHour(day: string, time: string): { day: string; time: string } {
   return { day: next.toString().slice(0, 10), time: `${pad(next.hour)}:${pad(next.minute)}` }
 }
 
+/**
+ * The dialog's new start keeps the event's length (owner 2026-12-19, Google Calendar's way): the end
+ * moves by as much as the start did. Null when either time isn't a whole wall time yet (half typed).
+ */
+export function movedEnd(
+  before: { startDay: string; startTime: string; endDay: string; endTime: string },
+  startDay: string,
+  startTime: string,
+): { endDay: string; endTime: string } | null {
+  const from = parseWall(`${before.startDay}T${before.startTime}`)
+  const to = parseWall(`${before.endDay}T${before.endTime}`)
+  const next = parseWall(`${startDay}T${startTime}`)
+  if (!from || !to || !next) return null
+  const minutes = Math.max(0, Math.round((to.toDate('UTC').getTime() - from.toDate('UTC').getTime()) / 60_000))
+  const end = next.add({ minutes })
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return { endDay: end.toString().slice(0, 10), endTime: `${pad(end.hour)}:${pad(end.minute)}` }
+}
+
 export function newDraft(at: { day: string; time: string | null; timeZone: string; visibility: Visibility }): EventDraft {
   const startTime = at.time ?? '09:00'
   const end = plusHour(at.day, startTime)

@@ -208,6 +208,21 @@ export const actions = {
       return { action: 'callNotes' as const, ok: true, notes: out.notes }
     })
   },
+  /**
+   * The dialog's guest field, as you type (owner 2026-12-19: one combo box for colleagues and
+   * contacts): email.recipient_suggest as the person — the contacts they may see and the people
+   * their mailboxes mailed with. The same read the mail composer, `ee` and the agent use.
+   */
+  people: async ({ locals, request }) => {
+    const actor = personActor(locals.user)
+    const form = await request.formData()
+    return calendarAction({ request, locals }, 'people', 'Finding guests for an event', async () => {
+      const out = (await asPerson(actor, 'email.recipient_suggest', { query: text(form, 'q'), limit: 8 })) as {
+        suggestions: Array<{ name: string | null; address: string; source: 'member' | 'contact' | 'history' }>
+      }
+      return { action: 'people' as const, ok: true, suggestions: out.suggestions }
+    })
+  },
   /** The dialog's Save: a new event, a whole event or series, or one instance of a series. */
   save: async ({ locals, request }) => {
     const actor = personActor(locals.user)

@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { ReminderMinutes } from '../types'
-  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import { enhance, ErrorNotice, NativeSelect } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { REMINDER_CHOICES } from '../types'
 
   /**
-   * The person's reminder setting (plan/calendar.md K3): a push to their
-   * phone this many minutes before each of their events, or none. Saved with
+   * The person's reminder setting (plan/calendar.md K3): a push to their phone this many minutes
+   * before each of their events, or none. A row in Settings › New events; a pick saves at once with
    * ?/reminder (calendar.set_reminder).
    */
   let {
@@ -21,32 +21,29 @@
 
   const label = (n: number) =>
     n === 0 ? m.calendar_reminder_at_start() : m.calendar_reminder_before({ minutes: n })
-  const selectClass = 'border-input bg-background h-8 rounded-md border px-2 text-xs'
 </script>
 
 <form
   method="POST"
   action="?/reminder"
-  class="grid gap-2"
+  class="grid gap-1 py-3"
   use:enhance={() =>
     async ({ update }) =>
       update({ reset: false })}
   data-testid="calendar-reminder"
 >
-  <label for="calendar-reminder-minutes" class="text-sm font-semibold"
-    >{m.calendar_reminder_label()}</label
-  >
-  <div class="flex flex-wrap items-center gap-2">
-    <select
+  <div class="flex items-center justify-between gap-4">
+    <label for="calendar-reminder-minutes" class="text-sm font-medium">{m.calendar_reminder_label()}</label>
+    <NativeSelect
       id="calendar-reminder-minutes"
       name="reminderMinutes"
-      class={selectClass}
+      class="w-44"
       value={minutes === null ? 'off' : String(minutes)}
+      onchange={(e) => e.currentTarget.form?.requestSubmit()}
     >
       {#each REMINDER_CHOICES as n (n)}<option value={String(n)}>{label(n)}</option>{/each}
       <option value="off">{m.calendar_reminder_off()}</option>
-    </select>
-    <Button type="submit" variant="outline" size="sm">{m.calendar_save()}</Button>
+    </NativeSelect>
   </div>
   <p class="text-xs text-muted-foreground">{m.calendar_reminder_hint()}</p>
   {#if error}<ErrorNotice {...error} class="text-xs" />{/if}

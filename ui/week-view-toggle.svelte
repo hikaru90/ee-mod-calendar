@@ -12,15 +12,15 @@
   const LABELS: Record<WeekView, () => string> = { work: m.calendar_work_week, full: m.calendar_full_week }
 </script>
 
-<div class="flex rounded-md border border-border p-0.5" role="group" aria-label={m.calendar_week_days_nav()} data-testid="calendar-full-week">
+<div class="flex h-8 items-center rounded-full border border-border p-0.5" role="group" aria-label={m.calendar_week_days_nav()} data-testid="calendar-full-week">
   {#each WEEK_VIEWS as w (w)}
     <button
       type="submit"
       name="week"
       value={w}
       aria-pressed={week === w}
-      class="rounded px-3 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {week === w
-        ? 'bg-muted font-medium text-foreground'
+      class="flex h-full items-center rounded-full px-3 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {week === w
+        ? 'bg-foreground/[0.08] font-medium text-foreground'
         : 'text-muted-foreground hover:text-foreground'}"
       title={w === 'full' ? m.calendar_full_week_show() : undefined}
       data-testid="calendar-week-{w}">{LABELS[w]()}</button

@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "147a313bf06b0d2dbfbbe07da2493f1ecd51575b",
+  "commit": "36e36d161a20bb9c2d59fc0ce953844c7d7de03c",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -115,7 +115,7 @@
     {
       "path": "official/ui/core/src/lib/components/event-form/email-guest.ts",
       "source": "src/lib/components/event-form/email-guest.ts",
-      "sha256": "8e3ce9daf3f0ec38b0d91be01e3593926aa0bebb625b304eda29a421581fcbc2"
+      "sha256": "91af188940b59724f7bf63ea07873b3bc868a98e406a6030c27da67695c05360"
     },
     {
       "path": "official/ui/core/src/lib/components/event-form/event-form-sections.svelte",
@@ -125,7 +125,7 @@
     {
       "path": "official/ui/core/src/lib/components/event-form/guest-picker.svelte",
       "source": "src/lib/components/event-form/guest-picker.svelte",
-      "sha256": "27f8f6bb38fa615524053d6be3f28598a89d69e73d0c46b8ddf57e19906f0836"
+      "sha256": "64474f2cedd9621918b464e262b311e9ecf0af62d80e9f69e6d339ce45522985"
     },
     {
       "path": "official/ui/core/src/lib/components/keys/enter-sends.ts",
@@ -353,6 +353,16 @@
       "sha256": "39b322ab4a26c63f60c64588ff4b18552c8b596e8472b9261fb68429b8cff1d6"
     },
     {
+      "path": "official/ui/core/src/lib/components/ui/combobox/combobox.svelte",
+      "source": "src/lib/components/ui/combobox/combobox.svelte",
+      "sha256": "697ad30e758e23b57fa029fa516a549bc4ceba865b29fa3fe8e1f5bca41d0f55"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/combobox/index.ts",
+      "source": "src/lib/components/ui/combobox/index.ts",
+      "sha256": "7ae73bed0d6d948fc07141a7e28b9c9dec058d96771c041e65be34035cdccd0b"
+    },
+    {
       "path": "official/ui/core/src/lib/components/ui/dialog/dialog-close.svelte",
       "source": "src/lib/components/ui/dialog/dialog-close.svelte",
       "sha256": "2ef6dcaf631bf1f1663a67078b12a8a45b26b34cb0053e846648ff42bc03a6fa"
@@ -436,6 +446,16 @@
       "path": "official/ui/core/src/lib/components/ui/label/label.svelte",
       "source": "src/lib/components/ui/label/label.svelte",
       "sha256": "c507342caa35501c04b10c74bb56b24ef6091780811121a05fcc44ebee5bf475"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/native-select/index.ts",
+      "source": "src/lib/components/ui/native-select/index.ts",
+      "sha256": "2ab5452a3f46caddf376ba6fc4835e310c50964086c0b4b9ba520014a4cb3303"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/native-select/native-select.svelte",
+      "source": "src/lib/components/ui/native-select/native-select.svelte",
+      "sha256": "7d52e7bc04fd6a2335762736e89df77525285987b5f1cbebfc978b851fce359b"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/popover/index.ts",
@@ -768,6 +788,11 @@
       "sha256": "72f3c8ce03dd2f49c6d496ec3ec3b47aea1ecbed3c72db6bdd1def426d0a83ba"
     },
     {
+      "path": "official/ui/core/src/lib/search/fuzzy.ts",
+      "source": "src/lib/search/fuzzy.ts",
+      "sha256": "6907ee2d5710a04edc56505332d9040617209f26790f35d01054a02d3e9da21c"
+    },
+    {
       "path": "official/ui/core/src/lib/shell/area-nav.ts",
       "source": "src/lib/shell/area-nav.ts",
       "sha256": "8aecd218770510abc83588c4daed13107ddf6e4a7eb2afc6ca029c5b6401dba9"
@@ -908,11 +933,7 @@
         "calls_agenda_point_placeholder",
         "calls_agenda_point_title",
         "calls_agenda_remove_point",
-        "calls_form_colleagues_label",
-        "calls_form_guests_label",
-        "calls_form_no_one_found",
         "calls_form_remove",
-        "calls_form_search_people",
         "capture_transcription_failed_status",
         "chat_conversations_title",
         "chat_tab_activity",
@@ -1008,10 +1029,18 @@
         "email_dns_status_temporary_failure",
         "email_dns_type",
         "email_dns_value",
+        "email_inbox_recipient_contact",
+        "email_inbox_recipient_history",
+        "email_inbox_recipient_member",
         "email_status_failed",
         "event_form_notes_label",
         "event_form_notes_placeholder",
-        "event_guest_picker_placeholder",
+        "event_people_colleagues",
+        "event_people_contacts",
+        "event_people_invite",
+        "event_people_label",
+        "event_people_none",
+        "event_people_placeholder",
         "former_member_a",
         "former_member_unknown",
         "member_welcome_continue",
@@ -1241,7 +1270,7 @@
       "files": [
         {
           "path": "official/ui/core/src/lib/paraglide/messages/_index.js",
-          "sha256": "028a0c8f819393f94f3e83d4f6e1c7bc4ae0736149e243f7d36b5be259fcf386"
+          "sha256": "98418947329ed07edecb7a3cce0562d6cd58ec097c7db6b7f9c1f15c62576643"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/ai_usage_billing_line.js",
@@ -1324,24 +1353,8 @@
           "sha256": "d272ca1c67e51d8fb1542af2256af415c8561e0d1236b6b979a182ccf905f1d3"
         },
         {
-          "path": "official/ui/core/src/lib/paraglide/messages/calls_form_colleagues_label.js",
-          "sha256": "5746ea37538094c46283cc35fe565f8ff62296188339b520c62c77c72a16e237"
-        },
-        {
-          "path": "official/ui/core/src/lib/paraglide/messages/calls_form_guests_label.js",
-          "sha256": "ecd0202d185c70a83d9932fd31db60fcd8f67701635a7c07e22c7e1f8a056807"
-        },
-        {
-          "path": "official/ui/core/src/lib/paraglide/messages/calls_form_no_one_found.js",
-          "sha256": "a20b7aceb7250a07b4b482c7cacff64495bc3122719020001ab06bbf13e0b469"
-        },
-        {
           "path": "official/ui/core/src/lib/paraglide/messages/calls_form_remove.js",
           "sha256": "d4478ba84d428d71ab04153acc4f706fc8b8a3112b2ee61834d725d8202a2b0d"
-        },
-        {
-          "path": "official/ui/core/src/lib/paraglide/messages/calls_form_search_people.js",
-          "sha256": "c45ec158960ff35736a9f19fcae7b0c57acb3fcb07e2bc9f3d72ae00793ad3eb"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/capture_transcription_failed_status.js",
@@ -1724,6 +1737,18 @@
           "sha256": "a074f414c7295bd7c1f653403edde0ae0dd41bd4afe34c0387e4f6aac6aef24e"
         },
         {
+          "path": "official/ui/core/src/lib/paraglide/messages/email_inbox_recipient_contact.js",
+          "sha256": "e7b54fd1f9e3d6651cef0f9086a747db5c220c783013d9e9c65185a16ae9aef4"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/email_inbox_recipient_history.js",
+          "sha256": "bdb8c6a6283efba20964d9ba22566764ad4e25a370795f4bd693a61e941d354f"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/email_inbox_recipient_member.js",
+          "sha256": "682432f72b3e43fb3ca04ffc98a2a228da0f4a89817f0848c925e40d446b54a4"
+        },
+        {
           "path": "official/ui/core/src/lib/paraglide/messages/email_status_failed.js",
           "sha256": "e2ac676c51147d785b8822751c5d629a68ca34bdcf0632838406bcd87a943400"
         },
@@ -1736,8 +1761,28 @@
           "sha256": "1a5dfb1c53668154596e11e48c49144587efc2e80fc5bcafcf6aa0892ab2ffea"
         },
         {
-          "path": "official/ui/core/src/lib/paraglide/messages/event_guest_picker_placeholder.js",
-          "sha256": "07d64c40bc791f287014d5d6ed7bd61db238c3d12f805003ccda16aed96f91d8"
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_colleagues.js",
+          "sha256": "d6e7d86af20e1a2da7eeaacba0ebd1332add405c3b854161aea1cb87b4f5c40c"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_contacts.js",
+          "sha256": "60f41dfccedd79f82e32974d00071e9970492a49569bdc9c0ac0276e07befff3"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_invite.js",
+          "sha256": "c3402b777da9bc1a2378d8cd7bb2ef6b7a18c56f04fdfd93dde75d1e026e8c98"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_label.js",
+          "sha256": "e2000916ba0ad9fbe1173d2fb6ee7a4bf060c7288e2a9643ff02fb90447af394"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_none.js",
+          "sha256": "420e715e342c058ccdfb53ef2b932735bd4a0e3e84aac34c81bed4cfaa0fc20c"
+        },
+        {
+          "path": "official/ui/core/src/lib/paraglide/messages/event_people_placeholder.js",
+          "sha256": "c991f94e63f74c3df489e466bfed7fde7678a7b0dc101eb7c53eeb88afaa0d76"
         },
         {
           "path": "official/ui/core/src/lib/paraglide/messages/former_member_a.js",

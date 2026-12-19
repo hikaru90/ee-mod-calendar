@@ -3,15 +3,17 @@
   import type { EventDraft } from '../../../form'
   import type { OccurrenceDto, Visibility } from '../../../types'
   import type { actions, load } from './+page.server'
-  import PanelRightClose from '@lucide/svelte/icons/panel-right-close'
-  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import Settings from '@lucide/svelte/icons/settings'
   import { onMount } from 'svelte'
   import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
   import type { PageProps as ModulePageProps } from 'eigen-sdk/official/ui/types'
   import { m } from '../../../m'
   import { editDraft, newDraft, proposalDraft } from '../../../form'
-  import { VISIBILITIES, VISIBILITY_COPY } from '../../../types'
   import AvailabilityPanel from '../../../ui/availability-panel.svelte'
+  import AvailabilityPicker from '../../../ui/availability-picker.svelte'
+  import CalendarSettings from '../../../ui/calendar-settings.svelte'
   import CalendarViews from '../../../ui/calendar-views.svelte'
   import EventDialog from '../../../ui/event-dialog.svelte'
   import {
@@ -22,18 +24,16 @@
     type View,
   } from '../../../ui/layout'
   import ProposalCard from '../../../ui/proposal-card.svelte'
-  import ReminderSetting from '../../../ui/reminder-setting.svelte'
-  import { parseSidePanelHidden, sidePanelKey, sidePanelValue } from '../../../ui/side-panel'
-  import SyncSettings from '../../../ui/sync-settings.svelte'
-  import WeekNumbersToggle from '../../../ui/week-numbers-toggle.svelte'
   import WeekViewToggle from '../../../ui/week-view-toggle.svelte'
-  import ShowColleaguesToggle from '../../../ui/show-colleagues-toggle.svelte'
-  import WorkDaysSetting from '../../../ui/work-days-setting.svelte'
 
   /**
    * /m/calendar: your calendar by day, week or month; the event dialog;
    * colleagues' availability; appointments found in your mail (K7) to accept,
    * edit or dismiss (?proposal=<id> opens one in the dialog).
+   * Owner 2026-12-19 ("clean, like Google Calendar"): one toolbar (today and paging left; availability,
+   * the week's days and the view right), the calendar full width, the settings behind the gear
+   * (calendar-settings: view, new events, company, connected calendars). Beside the calendar only
+   * the availability of the colleagues picked, while someone is picked.
    */
   type PageProps = ModulePageProps<typeof load, typeof actions>
   let { data, form }: PageProps = $props()
@@ -79,17 +79,21 @@
     if (p) show(proposalDraft(p, data.defaultVisibility as Visibility))
   }
 
-  /** Wish 81f565fd: the right-hand panel hidden for a calendar-only view (this browser, per person). */
-  let sidePanelHidden = $state(false)
-  function toggleSidePanel() {
-    sidePanelHidden = !sidePanelHidden
-    if (me) localStorage.setItem(sidePanelKey(me.id), sidePanelValue(sidePanelHidden))
+  let settingsOpen = $state(false)
+  let settingsSection = $state<'view' | 'events' | 'company' | 'connected'>('view')
+  function openSettings() {
+    settingsSection = 'view'
+    settingsOpen = true
   }
 
   // Edit from the mail (a link with ?proposal=): the dialog opens once the page shows.
+  // Back from connecting Google / Microsoft (?connected=): the settings show where it landed.
   onMount(() => {
-    if (me) sidePanelHidden = parseSidePanelHidden(localStorage.getItem(sidePanelKey(me.id)))
     if (data.editProposal) editProposal(data.editProposal)
+    if (data.sync.connected) {
+      settingsSection = 'connected'
+      settingsOpen = true
+    }
   })
   const oncreate = (day: string, time: string | null) =>
     show(
@@ -136,7 +140,11 @@
     if (weekend) return count === 1 ? m.calendar_weekend_events_one() : m.calendar_weekend_events({ count })
     return count === 1 ? m.calendar_left_out_events_one() : m.calendar_left_out_events({ count })
   })
-  const selectClass = 'border-input bg-background h-8 rounded-md border px-2 text-xs'
+  const keep = () =>
+    async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
+      update({ reset: false })
+  /** The calendar's address for the view and day shown, nobody picked for availability. */
+  const withoutAvailability = $derived(`${base}?view=${data.view}&date=${data.date}`)
   const previousLabel: Record<View, () => string> = {
     day: m.calendar_page_previous_day,
     week: m.calendar_page_previous_week,
@@ -160,98 +168,71 @@
     {/snippet}
     {#snippet actions()}
       <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages">{m.calendar_booking_pages()}</Button>
-      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">{m.calendar_new_event()}</Button
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label={m.calendar_settings_title()}
+        title={m.calendar_settings_title()}
+        onclick={openSettings}
+        data-testid="calendar-settings-open"><Settings aria-hidden="true" /></Button
       >
+      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">{m.calendar_new_event()}</Button>
     {/snippet}
   </PageHeader>
 
   <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-1">
+    <div class="flex min-w-0 items-center gap-1">
+      <Button href={href(data.view, data.today)} variant="outline">{m.calendar_page_today()}</Button>
       <Button
         href={href(data.view, shiftDate(data.view, data.date, -1))}
-        variant="outline"
-        size="sm"
-        aria-label={previousLabel[data.view]()}>‹</Button
+        variant="ghost"
+        size="icon"
+        aria-label={previousLabel[data.view]()}><ChevronLeft aria-hidden="true" /></Button
       >
-      <Button href={href(data.view, data.today)} variant="outline" size="sm">{m.calendar_page_today()}</Button>
       <Button
         href={href(data.view, shiftDate(data.view, data.date, 1))}
-        variant="outline"
-        size="sm"
-        aria-label={nextLabel[data.view]()}>›</Button
+        variant="ghost"
+        size="icon"
+        aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
       >
-      <h2 class="ml-2 text-sm font-semibold" data-testid="calendar-heading">
-        {data.heading}
+      <h2 class="ml-1 flex min-w-0 items-center gap-2 text-base font-semibold" data-testid="calendar-heading">
+        <span class="truncate">{data.heading}</span>
         {#if data.view !== 'month'}
           <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
           <span
-            class="ml-1.5 rounded border border-border px-1.5 py-0.5 text-[13px] font-normal text-muted-foreground tabular-nums"
+            class="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs font-normal text-muted-foreground tabular-nums"
             data-testid="calendar-week-number">{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</span
           >
         {/if}
       </h2>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <form
-        method="POST"
-        action="?/showColleagues"
-        use:enhance={() =>
-          async ({ update }) =>
-            update({ reset: false })}
-      >
-        <ShowColleaguesToggle on={data.showColleagues} />
-      </form>
-      <form
-        method="POST"
-        action="?/weekNumbers"
-        use:enhance={() =>
-          async ({ update }) =>
-            update({ reset: false })}
-      >
-        <WeekNumbersToggle on={data.weekNumbers} />
-      </form>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-pressed={sidePanelHidden}
-        aria-label={sidePanelHidden ? m.calendar_side_panel_show() : m.calendar_side_panel_hide()}
-        title={sidePanelHidden ? m.calendar_side_panel_show() : m.calendar_side_panel_hide()}
-        onclick={toggleSidePanel}
-        data-testid="calendar-side-panel-toggle"
-        >{#if sidePanelHidden}<PanelRightOpen class="size-4" aria-hidden="true" />{:else}<PanelRightClose
-            class="size-4"
-            aria-hidden="true"
-          />{/if}</Button
-      >
-      <nav class="flex rounded-md border border-border p-0.5" aria-label={m.calendar_page_view_nav()}>
+      <AvailabilityPicker
+        members={data.members}
+        selected={data.availability.selected}
+        hidden={{ view: data.view, date: data.date }}
+      />
+      {#if data.view === 'week' && data.workDays.length < 7}
+        <!-- Wishes 50af80bb / 7f900620: the weekend one obvious click away, beside the view switch. -->
+        <form method="POST" action="?/weekView" use:enhance={keep}>
+          <WeekViewToggle week={data.week} />
+        </form>
+      {/if}
+      <nav class="flex h-8 items-center rounded-full border border-border p-0.5" aria-label={m.calendar_page_view_nav()}>
         {#each VIEWS as v (v)}
           <a
             href={href(v, data.date)}
             aria-current={data.view === v ? 'page' : undefined}
-            class="rounded px-3 py-1 text-xs {data.view === v
-              ? 'bg-muted font-medium text-foreground'
+            class="flex h-full items-center rounded-full px-3 text-xs {data.view === v
+              ? 'bg-foreground/[0.08] font-medium text-foreground'
               : 'text-muted-foreground hover:text-foreground'}"
             data-testid="calendar-view-{v}">{VIEW_LABELS[v]()}</a
           >
         {/each}
       </nav>
-      {#if data.view === 'week' && data.workDays.length < 7}
-        <!-- Wishes 50af80bb / 7f900620: the weekend one obvious click away, beside the view switch. -->
-        <form
-          method="POST"
-          action="?/weekView"
-          use:enhance={() =>
-            async ({ update }) =>
-              update({ reset: false })}
-        >
-          <WeekViewToggle week={data.week} />
-        </form>
-      {/if}
     </div>
   </div>
-  {#if showColleaguesError}<ErrorNotice {...showColleaguesError} class="mt-2 text-[13px]" />{/if}
   {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}
-  {#if weekNumbersError}<ErrorNotice {...weekNumbersError} class="mt-2 text-[13px]" />{/if}
 
   {#if data.proposals.length > 0}
     <section
@@ -273,7 +254,7 @@
     </section>
   {/if}
 
-  <div class="mt-4 grid gap-6 {sidePanelHidden ? '' : 'lg:grid-cols-[minmax(0,1fr)_18rem]'}">
+  <div class="mt-4 grid gap-6 {data.availability.people.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_18rem]' : ''}">
     <div class="min-w-0">
       {#if data.leftOut.count > 0}
         <form method="POST" action="?/weekView" class="mb-2 flex justify-end" use:enhance>
@@ -308,59 +289,38 @@
       </p>
     </div>
 
-    <aside class="grid content-start gap-6" hidden={sidePanelHidden} data-testid="calendar-side-panel">
-      <AvailabilityPanel
-        members={data.members}
-        selected={data.availability.selected}
-        people={data.availability.people}
-        days={data.availability.days}
-        timeZone={data.timeZone}
-        hidden={{ view: data.view, date: data.date }}
-      />
-
-      <form
-        method="POST"
-        action="?/preferences"
-        class="grid gap-2"
-        use:enhance={() =>
-          async ({ update }) =>
-            update({ reset: false })}
-        data-testid="calendar-preferences"
-      >
-        <label for="calendar-default-visibility" class="text-sm font-semibold"
-          >{m.calendar_page_default_visibility()}</label
-        >
-        <div class="flex flex-wrap items-center gap-2">
-          <select
-            id="calendar-default-visibility"
-            name="defaultVisibility"
-            class={selectClass}
-            value={data.defaultVisibility}
-          >
-            {#each VISIBILITIES as v (v)}<option value={v}>{VISIBILITY_COPY[v].label()}</option
-              >{/each}
-          </select>
-          <Button type="submit" variant="outline" size="sm">{m.calendar_save()}</Button>
-        </div>
-        <p class="text-xs text-muted-foreground">
-          {VISIBILITY_COPY[data.defaultVisibility as Visibility].colleagues()}
-        </p>
-        {#if prefsError}<ErrorNotice {...prefsError} class="text-xs" />{/if}
-      </form>
-
-      <ReminderSetting minutes={data.reminderMinutes} error={reminderError} />
-
-      {#if data.canSetWorkDays}<WorkDaysSetting days={data.workDays} error={workDaysError} />{/if}
-
-      <SyncSettings
-        connections={data.sync.connections}
-        providers={data.sync.providers}
-        connected={data.sync.connected}
-        error={syncError}
-      />
-    </aside>
+    {#if data.availability.people.length > 0}
+      <aside class="grid content-start" data-testid="calendar-side-panel">
+        <AvailabilityPanel
+          people={data.availability.people}
+          days={data.availability.days}
+          timeZone={data.timeZone}
+          clearHref={withoutAvailability}
+        />
+      </aside>
+    {/if}
   </div>
 </PageFrame>
+
+<CalendarSettings
+  bind:open={settingsOpen}
+  bind:section={settingsSection}
+  showColleagues={data.showColleagues}
+  weekNumbers={data.weekNumbers}
+  defaultVisibility={data.defaultVisibility as Visibility}
+  reminderMinutes={data.reminderMinutes}
+  canSetWorkDays={data.canSetWorkDays}
+  workDays={data.workDays}
+  sync={{ connections: data.sync.connections, providers: data.sync.providers, connected: data.sync.connected }}
+  errors={{
+    showColleagues: showColleaguesError,
+    weekNumbers: weekNumbersError,
+    preferences: prefsError,
+    reminder: reminderError,
+    workDays: workDaysError,
+    sync: syncError,
+  }}
+/>
 
 {#if draft}
   {#key opened}
