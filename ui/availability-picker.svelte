@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { MemberOption } from '../types'
   import Users from '@lucide/svelte/icons/users'
-  import { Button, Popover } from 'eigen-sdk/official/ui'
+  import { Button, Checkbox, Field, Popover } from 'eigen-sdk/official/ui'
   import { m } from '../m'
 
   /**
@@ -43,10 +43,10 @@
         {#each Object.entries(hidden) as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
         <div class="grid max-h-60 gap-0.5 overflow-y-auto">
           {#each members as member (member.id)}
-            <label class="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted">
-              <input type="checkbox" name="with" value={member.id} checked={selected.includes(member.id)} />
-              {member.name}
-            </label>
+            <Field.Field orientation="horizontal" class="px-1.5 py-1">
+              <Checkbox id="availability-{member.id}" name="with" value={member.id} checked={selected.includes(member.id)} />
+              <Field.Label for="availability-{member.id}" class="font-normal">{member.name}</Field.Label>
+            </Field.Field>
           {/each}
         </div>
         <Button type="submit">{m.calendar_availability_show()}</Button>

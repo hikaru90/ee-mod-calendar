@@ -4,6 +4,7 @@
   import { applyParsed, monthlyWeekdayOf } from '../form'
   import type { MemberOption, Response, Rsvp, Visibility } from '../types'
   import { flushSync, untrack } from 'svelte'
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down'
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import Video from '@lucide/svelte/icons/video'
   import X from '@lucide/svelte/icons/x'
@@ -16,13 +17,16 @@
     ErrorNotice,
     Button,
     Checkbox,
-    Combobox,
+    Command,
     Dialog,
+    Field,
     Input,
     Label,
     GuestPicker,
-    NativeSelect,
+    Popover,
+    Select,
     Textarea,
+    ToggleGroup,
   } from 'eigen-sdk/official/ui'
   import type { AgendaRow, AgentReport, GuestSuggestion } from 'eigen-sdk/official/ui'
   import { m } from '../m'
@@ -91,6 +95,8 @@
   }
 
   let scope = $state<'one' | 'all'>('one')
+  /** The This event / All events toggle (a single toggle group can be emptied: then it shows the scope again). */
+  let scopeChoice = $state<string>('one')
   let f = $state({
     title: start.title,
     allDay: start.allDay,
@@ -201,11 +207,6 @@
   }
 
   /** The weekly days, Monday first (a capture listener like the scope radios). */
-  function toggleDay(day: Weekday, on: boolean) {
-    repeat.days = on
-      ? WEEKDAYS.filter((d) => d === day || repeat.days.includes(d))
-      : repeat.days.filter((d) => d !== day)
-  }
 
   /** A new start day or time: the end moves with it, the event keeps its length. */
   function setStart(day: string, time: string) {
@@ -266,7 +267,13 @@
         : m.calendar_dialog_when_all_day_range({ from: longDay(start.startDay), to: longDay(start.endDay) })
       : `${longDay(start.startDay)}, ${start.startTime} – ${start.endDay === start.startDay ? '' : `${longDay(start.endDay)}, `}${start.endTime}`,
   )
-  const zoneItems = zones.map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }))
+  const zoneLabel = (zone: string) => zone.replaceAll('_', ' ')
+  let zoneOpen = $state(false)
+  const REPEAT_ENDS = [
+    { value: 'never', label: m.calendar_dialog_never_ends },
+    { value: 'on', label: m.calendar_dialog_ends_on },
+    { value: 'after', label: m.calendar_dialog_ends_after },
+  ] as const
   /** "Every 2 weeks": the unit follows the number. */
   const UNITS: Array<{ value: string; one: () => string; many: () => string }> = [
     { value: 'DAILY', one: m.calendar_dialog_unit_day, many: m.calendar_dialog_unit_days },
@@ -274,8 +281,12 @@
     { value: 'MONTHLY', one: m.calendar_dialog_unit_month, many: m.calendar_dialog_unit_months },
     { value: 'YEARLY', one: m.calendar_dialog_unit_year, many: m.calendar_dialog_unit_years },
   ]
-  /** The ticks under the time (All day, Several days, Repeats, Add video call): one look. */
-  const tick = 'flex items-center gap-2 text-sm select-none'
+  /** The repeat unit's words ("week" / "weeks"), and the custom rule's. */
+  const unitLabel = $derived.by(() => {
+    if (repeatChoice === 'custom') return m.calendar_dialog_repeat_custom({ rule: String(start.repeat.custom) })
+    const unit = UNITS.find((u) => u.value === repeatChoice)
+    return unit ? (Number(repeat.interval) === 1 ? unit.one() : unit.many()) : ''
+  })
 
   /** Monthly (wish 0dcca583): "On the 2nd Tuesday" (the default) or "On day 14", from the start day. */
   const NTH: Record<string, () => string> = { '1': m.calendar_nth_1, '2': m.calendar_nth_2, '3': m.calendar_nth_3, '4': m.calendar_nth_4, '-1': m.calendar_nth_last }
@@ -417,11 +428,7 @@
               testid="event-describe-error"
             />{/if}
         </form>
-        <div class="flex items-center gap-3 text-xs text-muted-foreground" data-testid="event-manual">
-          <span class="h-px flex-1 bg-border" aria-hidden="true"></span>
-          {m.calendar_dialog_or_manual()}
-          <span class="h-px flex-1 bg-border" aria-hidden="true"></span>
-        </div>
+        <Field.Separator data-testid="event-manual">{m.calendar_dialog_or_manual()}</Field.Separator>
       {/if}
       <form
         method="POST"
@@ -440,29 +447,26 @@
           <input type="hidden" name="occurrenceStart" value={start.occurrenceStart} />
           <fieldset class="grid gap-1.5">
             <legend class="mb-1.5 text-sm font-medium">{m.calendar_dialog_scope_legend()}</legend>
-            <div class="flex h-8 w-fit items-center rounded-full border border-border p-0.5 text-xs">
-              {#each [{ value: 'one' as const, label: m.calendar_dialog_scope_one() }, { value: 'all' as const, label: m.calendar_dialog_scope_all() }] as choice (choice.value)}
-                <label
-                  class="flex h-full cursor-pointer items-center rounded-full px-3 has-checked:bg-foreground/[0.08] has-checked:font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring"
-                >
-                  <input
-                    type="radio"
-                    name="scopeChoice"
-                    value={choice.value}
-                    class="sr-only"
-                    checked={scope === choice.value}
-                    onchangecapture={() => pickScope(choice.value)}
-                  />
-                  {choice.label}
-                </label>
-              {/each}
-            </div>
+            <ToggleGroup.Root
+              type="single"
+              variant="outline"
+              bind:value={scopeChoice}
+              onValueChange={(v) => {
+                if (v === 'one' || v === 'all') pickScope(v)
+                else scopeChoice = scope
+              }}
+              class="w-fit"
+              data-testid="event-scope"
+            >
+              <ToggleGroup.Item value="one">{m.calendar_dialog_scope_one()}</ToggleGroup.Item>
+              <ToggleGroup.Item value="all">{m.calendar_dialog_scope_all()}</ToggleGroup.Item>
+            </ToggleGroup.Root>
             {#if scope === 'all'}<p class="text-xs text-muted-foreground">{m.calendar_dialog_scope_all_hint()}</p>{/if}
           </fieldset>
         {/if}
 
-        <div class="grid gap-1.5" data-testid="event-section-title">
-          <Label for="event-title">{m.calendar_label_title()}</Label>
+        <Field.Field data-testid="event-section-title">
+          <Field.Label for="event-title">{m.calendar_label_title()}</Field.Label>
           <Input id="event-title" name="title" bind:value={f.title} required maxlength={CALENDAR_LIMITS.title} />
           <Label for="event-notes" class="sr-only">{m.calendar_label_description()}</Label>
           <Textarea
@@ -473,7 +477,7 @@
             placeholder={m.calendar_label_description()}
             bind:value={f.notes}
           />
-        </div>
+        </Field.Field>
 
         {#if !forOne}
           <section class="grid gap-1.5" data-testid="event-section-who">
@@ -498,7 +502,7 @@
         {/if}
 
         <section class="grid gap-2.5" data-testid="event-section-when">
-          <span class="text-sm font-medium" id="event-when-label">{m.calendar_label_when()}</span>
+          <Field.Label id="event-when-label">{m.calendar_label_when()}</Field.Label>
           <div class="flex flex-wrap items-center gap-2" role="group" aria-labelledby="event-when-label">
             <!-- Each day stays beside its time: with several days the end pair wraps as one. -->
             <span class="flex items-center gap-2">
@@ -539,20 +543,20 @@
             <input type="hidden" name="endDay" value={postedEndDay} />
           </div>
           <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <label class={tick}>
-              <Checkbox bind:checked={f.allDay} data-testid="event-all-day" />
-              {m.calendar_all_day()}
-            </label>
+            <Field.Field orientation="horizontal" class="w-auto">
+              <Checkbox id="event-all-day" bind:checked={f.allDay} data-testid="event-all-day" />
+              <Field.Label for="event-all-day" class="font-normal">{m.calendar_all_day()}</Field.Label>
+            </Field.Field>
             {#if f.allDay}<input type="hidden" name="allDay" value="on" />{/if}
-            <label class={tick}>
-              <Checkbox checked={multiDay} onCheckedChange={setMultiDay} data-testid="event-multi-day" />
-              {m.calendar_dialog_multiple_days()}
-            </label>
+            <Field.Field orientation="horizontal" class="w-auto">
+              <Checkbox id="event-multi-day" checked={multiDay} onCheckedChange={setMultiDay} data-testid="event-multi-day" />
+              <Field.Label for="event-multi-day" class="font-normal">{m.calendar_dialog_multiple_days()}</Field.Label>
+            </Field.Field>
             {#if !forOne}
-              <label class={tick}>
-                <Checkbox checked={repeats} onCheckedChange={setRepeats} data-testid="event-repeats" />
-                {m.calendar_dialog_repeats()}
-              </label>
+              <Field.Field orientation="horizontal" class="w-auto">
+                <Checkbox id="event-repeats" checked={repeats} onCheckedChange={setRepeats} data-testid="event-repeats" />
+                <Field.Label for="event-repeats" class="font-normal">{m.calendar_dialog_repeats()}</Field.Label>
+              </Field.Field>
             {/if}
           </div>
 
@@ -575,53 +579,47 @@
                       aria-label={m.calendar_dialog_repeat_every()}
                     />
                   {/if}
-                  <NativeSelect name="repeat" aria-label={m.calendar_dialog_repeat()} class="w-auto" bind:value={repeatChoice}>
-                    {#each UNITS as unit (unit.value)}<option value={unit.value}
-                        >{Number(repeat.interval) === 1 ? unit.one() : unit.many()}</option
-                      >{/each}
-                    {#if start.repeat.custom}<option value="custom">{m.calendar_dialog_repeat_custom({ rule: start.repeat.custom })}</option>{/if}
-                  </NativeSelect>
+                  <Select.Root type="single" name="repeat" bind:value={repeatChoice}>
+                    <Select.Trigger aria-label={m.calendar_dialog_repeat()}>{unitLabel}</Select.Trigger>
+                    <Select.Content class="z-[70]">
+                      {#each UNITS as unit (unit.value)}<Select.Item
+                          value={unit.value}
+                          label={Number(repeat.interval) === 1 ? unit.one() : unit.many()}
+                        />{/each}
+                      {#if start.repeat.custom}<Select.Item value="custom" label={m.calendar_dialog_repeat_custom({ rule: start.repeat.custom })} />{/if}
+                    </Select.Content>
+                  </Select.Root>
                   {#if repeatChoice === 'MONTHLY' && monthlyLabels}
-                    <NativeSelect
-                      name="repeatMonthlyBy"
-                      aria-label={m.calendar_dialog_monthly_by()}
-                      class="w-auto"
-                      bind:value={repeat.monthlyBy}
-                      data-testid="event-repeat-monthly-by"
-                    >
-                      <option value="weekday">{monthlyLabels.weekday}</option>
-                      <option value="day">{monthlyLabels.day}</option>
-                    </NativeSelect>
+                    <Select.Root type="single" name="repeatMonthlyBy" bind:value={repeat.monthlyBy}>
+                      <Select.Trigger aria-label={m.calendar_dialog_monthly_by()} data-testid="event-repeat-monthly-by"
+                        >{repeat.monthlyBy === 'day' ? monthlyLabels.day : monthlyLabels.weekday}</Select.Trigger
+                      >
+                      <Select.Content class="z-[70]">
+                        <Select.Item value="weekday" label={monthlyLabels.weekday} />
+                        <Select.Item value="day" label={monthlyLabels.day} />
+                      </Select.Content>
+                    </Select.Root>
                   {/if}
                 </div>
                 {#if repeatChoice === 'WEEKLY'}
-                  <div class="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label={m.calendar_dialog_on_days()}>
-                    <span class="mr-1">{m.calendar_dialog_on_weekdays()}</span>
-                    {#each WEEKDAYS as day, i (day)}
-                      <label
-                        class="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-input text-xs transition-colors select-none has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
-                      >
-                        <input
-                          type="checkbox"
-                          name="repeatDay"
-                          value={day}
-                          class="sr-only"
-                          checked={repeat.days.includes(day)}
-                          onchangecapture={(e) => toggleDay(day, e.currentTarget.checked)}
-                          aria-label={WEEKDAY_NAMES[i]()}
-                        />
-                        <span aria-hidden="true">{WEEKDAY_MIN[i]()}</span>
-                      </label>
-                    {/each}
+                  <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <span>{m.calendar_dialog_on_weekdays()}</span>
+                    <ToggleGroup.Root type="multiple" variant="outline" bind:value={repeat.days} aria-label={m.calendar_dialog_on_days()}>
+                      {#each WEEKDAYS as day, i (day)}
+                        <ToggleGroup.Item value={day} aria-label={WEEKDAY_NAMES[i]()} class="min-w-9">{WEEKDAY_MIN[i]()}</ToggleGroup.Item>
+                      {/each}
+                    </ToggleGroup.Root>
+                    {#each WEEKDAYS.filter((d) => repeat.days.includes(d)) as day (day)}<input type="hidden" name="repeatDay" value={day} />{/each}
                   </div>
                 {/if}
                 {#if repeatChoice !== 'custom'}
                   <div class="flex flex-wrap items-center gap-2 text-sm">
-                    <NativeSelect name="repeatEnd" aria-label={m.calendar_dialog_ends()} class="w-auto" bind:value={repeat.end}>
-                      <option value="never">{m.calendar_dialog_never_ends()}</option>
-                      <option value="on">{m.calendar_dialog_ends_on()}</option>
-                      <option value="after">{m.calendar_dialog_ends_after()}</option>
-                    </NativeSelect>
+                    <Select.Root type="single" name="repeatEnd" bind:value={repeat.end}>
+                      <Select.Trigger aria-label={m.calendar_dialog_ends()}>{REPEAT_ENDS.find((e) => e.value === repeat.end)?.label()}</Select.Trigger>
+                      <Select.Content class="z-[70]">
+                        {#each REPEAT_ENDS as e (e.value)}<Select.Item value={e.value} label={e.label()} />{/each}
+                      </Select.Content>
+                    </Select.Root>
                     {#if repeat.end === 'on'}
                       <Input
                         name="repeatUntil"
@@ -650,28 +648,56 @@
             {/if}
           {/if}
 
-          <div class="grid gap-1.5">
-            <Label for="event-zone" class="text-xs font-normal text-muted-foreground">{m.calendar_label_time_zone()}</Label>
-            <Combobox
-              id="event-zone"
-              name="timeZone"
-              items={zoneItems}
-              bind:value={f.timeZone}
-              emptyText={m.calendar_dialog_time_zone_none()}
-              class="max-w-72"
-              testid="event-zone"
-            />
-          </div>
+          <Field.Field class="max-w-72">
+            <Field.Label for="event-zone" class="text-xs font-normal text-muted-foreground">{m.calendar_label_time_zone()}</Field.Label>
+            <!-- shadcn's combobox: Popover + Command. -->
+            <Popover.Root bind:open={zoneOpen}>
+              <Popover.Trigger>
+                {#snippet child({ props })}
+                  <Button
+                    {...props}
+                    id="event-zone"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={zoneOpen}
+                    class="w-full justify-between font-normal"
+                    data-testid="event-zone">{zoneLabel(f.timeZone)}<ChevronsUpDown class="opacity-50" aria-hidden="true" /></Button
+                  >
+                {/snippet}
+              </Popover.Trigger>
+              <Popover.Content align="start" class="z-[70] w-72 p-0">
+                <Command.Root>
+                  <Command.Input placeholder={m.calendar_label_time_zone()} />
+                  <Command.List>
+                    <Command.Empty>{m.calendar_dialog_time_zone_none()}</Command.Empty>
+                    <Command.Group>
+                      {#each zones as zone (zone)}
+                        <Command.Item
+                          value={zone}
+                          keywords={[zoneLabel(zone)]}
+                          data-checked={f.timeZone === zone}
+                          onSelect={() => {
+                            f.timeZone = zone
+                            zoneOpen = false
+                          }}>{zoneLabel(zone)}</Command.Item
+                        >
+                      {/each}
+                    </Command.Group>
+                  </Command.List>
+                </Command.Root>
+              </Popover.Content>
+            </Popover.Root>
+            <input type="hidden" name="timeZone" value={f.timeZone} />
+          </Field.Field>
         </section>
 
         <section class="grid gap-4 border-t border-border pt-5" data-testid="event-section-where">
           {#if !fromMail && !forOne}
             <div class="grid gap-1.5" data-testid="event-with-call">
-              <label class={tick}>
-                <Checkbox bind:checked={withCall} disabled={!withCall && !callPossible} data-testid="event-call-add" />
-                <Video class="size-4 text-muted-foreground" aria-hidden="true" />
-                <span class="font-medium">{m.calendar_call_add()}</span>
-              </label>
+              <Field.Field orientation="horizontal">
+                <Checkbox id="event-call-add" bind:checked={withCall} disabled={!withCall && !callPossible} data-testid="event-call-add" />
+                <Field.Label for="event-call-add"><Video class="size-4 text-muted-foreground" aria-hidden="true" />{m.calendar_call_add()}</Field.Label>
+              </Field.Field>
               {#if withCall}<input type="hidden" name="withCall" value="on" />{/if}
               {#if withCall && start.joinUrl}
                 <div class="flex flex-wrap items-center gap-2 pl-6">
@@ -694,8 +720,8 @@
               {/if}
             </div>
           {/if}
-          <div class="grid gap-1.5">
-            <Label for="event-location">{m.calendar_dialog_location()}</Label>
+          <Field.Field>
+            <Field.Label for="event-location">{m.calendar_dialog_location()}</Field.Label>
             <Input
               id="event-location"
               name="location"
@@ -703,14 +729,17 @@
               placeholder={m.calendar_dialog_location_placeholder()}
               bind:value={f.location}
             />
-          </div>
-          <div class="grid gap-1.5" data-testid="event-visibility">
-            <Label for="event-visibility">{m.calendar_dialog_visibility()}</Label>
-            <NativeSelect id="event-visibility" name="visibility" class="max-w-72" bind:value={f.visibility}>
-              {#each VISIBILITIES as v (v)}<option value={v}>{VISIBILITY_COPY[v].label()}</option>{/each}
-            </NativeSelect>
-            <p class="text-xs text-muted-foreground">{VISIBILITY_COPY[f.visibility].colleagues()}</p>
-          </div>
+          </Field.Field>
+          <Field.Field class="max-w-72" data-testid="event-visibility">
+            <Field.Label for="event-visibility">{m.calendar_dialog_visibility()}</Field.Label>
+            <Select.Root type="single" name="visibility" bind:value={f.visibility}>
+              <Select.Trigger id="event-visibility" class="w-full">{VISIBILITY_COPY[f.visibility].label()}</Select.Trigger>
+              <Select.Content class="z-[70]">
+                {#each VISIBILITIES as v (v)}<Select.Item value={v} label={VISIBILITY_COPY[v].label()} />{/each}
+              </Select.Content>
+            </Select.Root>
+            <Field.Description>{VISIBILITY_COPY[f.visibility].colleagues()}</Field.Description>
+          </Field.Field>
         </section>
 
         {#if error}<ErrorNotice {error} {agent} attempted="Saving an event in the calendar" testid="event-error" />{/if}

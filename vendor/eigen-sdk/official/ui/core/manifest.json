@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "56cd51b1d7dfaf0c1be36d11aeb93f32e6ae7d93",
+  "commit": "bcb8146c27eaaea7542133ac948758b2095e8137",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -125,7 +125,7 @@
     {
       "path": "official/ui/core/src/lib/components/event-form/guest-picker.svelte",
       "source": "src/lib/components/event-form/guest-picker.svelte",
-      "sha256": "5149d978999a0d77712b0c66878761397f78f43ead0eb2026489fced2b81aae0"
+      "sha256": "c4d7f93fac4b51a6f90131d070fe7488a1b64446af1a5b19495f06d29f8d54a6"
     },
     {
       "path": "official/ui/core/src/lib/components/keys/enter-sends.ts",
@@ -328,6 +328,41 @@
       "sha256": "e36098dec7f08b0237469705a8a4f41be1e6e2c74efa104f6cfe2184bfc8123d"
     },
     {
+      "path": "official/ui/core/src/lib/components/ui/badge/badge-variants.ts",
+      "source": "src/lib/components/ui/badge/badge-variants.ts",
+      "sha256": "b15505a55665754dd8b829c4d7b52b230ee74c7cc9a0f60c5a41a10a58c5eb4a"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/badge/badge.svelte",
+      "source": "src/lib/components/ui/badge/badge.svelte",
+      "sha256": "9904c861a01c860174337d7ff9c4f21ee78f82c90dfa00623139a04bd8f7cebb"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/badge/index.ts",
+      "source": "src/lib/components/ui/badge/index.ts",
+      "sha256": "05809af6d023401f7fe9e825e717594358bc5821ae31e3584acea6d41c9f61db"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/button-group/button-group-separator.svelte",
+      "source": "src/lib/components/ui/button-group/button-group-separator.svelte",
+      "sha256": "e5c3748d612dc8acf4aaf27a156d64d4790380e56d88fdb3e003f78dedf6791a"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/button-group/button-group-text.svelte",
+      "source": "src/lib/components/ui/button-group/button-group-text.svelte",
+      "sha256": "1f49bac1a6bbe6f8968a6416266d32fa47653361dbca80792015cda8250ca27b"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/button-group/button-group.svelte",
+      "source": "src/lib/components/ui/button-group/button-group.svelte",
+      "sha256": "3657fcc228199e42400c3e47c96961aa78b2197515b849399bc02eb5f425d292"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/button-group/index.ts",
+      "source": "src/lib/components/ui/button-group/index.ts",
+      "sha256": "ec151d515cb7cd6a3322e838425565beaa12b83330ebe7f27c085cb57770070e"
+    },
+    {
       "path": "official/ui/core/src/lib/components/ui/button/button-variants.ts",
       "source": "src/lib/components/ui/button/button-variants.ts",
       "sha256": "56d95e9c3cc6116fd2710802f6ed000cd3e8a54bcde7375165f50e41cef17885"
@@ -353,19 +388,64 @@
       "sha256": "39b322ab4a26c63f60c64588ff4b18552c8b596e8472b9261fb68429b8cff1d6"
     },
     {
-      "path": "official/ui/core/src/lib/components/ui/combobox/combobox.svelte",
-      "source": "src/lib/components/ui/combobox/combobox.svelte",
-      "sha256": "fa0f4d1ea6c3549936d78798de8931a00d2fc20d5fc25faa99e6de8b5b18ddb4"
+      "path": "official/ui/core/src/lib/components/ui/command/command-dialog.svelte",
+      "source": "src/lib/components/ui/command/command-dialog.svelte",
+      "sha256": "dc0a6b71d83bec5dd40898c153751470ec609717392908968923e00eef62df97"
     },
     {
-      "path": "official/ui/core/src/lib/components/ui/combobox/fuzzy.ts",
-      "source": "src/lib/components/ui/combobox/fuzzy.ts",
-      "sha256": "6907ee2d5710a04edc56505332d9040617209f26790f35d01054a02d3e9da21c"
+      "path": "official/ui/core/src/lib/components/ui/command/command-empty.svelte",
+      "source": "src/lib/components/ui/command/command-empty.svelte",
+      "sha256": "08010d872726c620afadb92bac256c41d07001c55fd0c26f2da054827c88f37a"
     },
     {
-      "path": "official/ui/core/src/lib/components/ui/combobox/index.ts",
-      "source": "src/lib/components/ui/combobox/index.ts",
-      "sha256": "7ae73bed0d6d948fc07141a7e28b9c9dec058d96771c041e65be34035cdccd0b"
+      "path": "official/ui/core/src/lib/components/ui/command/command-group.svelte",
+      "source": "src/lib/components/ui/command/command-group.svelte",
+      "sha256": "0729c2a3a5970a51b753c2310c84b990f5fad3954a2156d85b5db25362f635c1"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-input.svelte",
+      "source": "src/lib/components/ui/command/command-input.svelte",
+      "sha256": "9b460aa952d84b09face742ccd7e0b657ef32cb5bda9ea9de00e1fe255199d0f"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-item.svelte",
+      "source": "src/lib/components/ui/command/command-item.svelte",
+      "sha256": "bbaca3e71bac265ad0d0979c7c2939bf704e5dfae14a90f3867576c376738112"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-link-item.svelte",
+      "source": "src/lib/components/ui/command/command-link-item.svelte",
+      "sha256": "50c40b1adedf8dcbc9373f322161ccc5382854f5c1f58d8deb8c4efed32e4aeb"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-list.svelte",
+      "source": "src/lib/components/ui/command/command-list.svelte",
+      "sha256": "90bf6484541355b39f27c48d6446941b37996c450ed54f55a999fb132a214464"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-loading.svelte",
+      "source": "src/lib/components/ui/command/command-loading.svelte",
+      "sha256": "f3512497277a540ed8e365cd2d85084394172896131f555b631a1d57f7487fbf"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-separator.svelte",
+      "source": "src/lib/components/ui/command/command-separator.svelte",
+      "sha256": "cdf522fb9b7c514c9ca05163caefc415c9a28b78ba77ffcff3bb53a7212deef2"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command-shortcut.svelte",
+      "source": "src/lib/components/ui/command/command-shortcut.svelte",
+      "sha256": "ad15042802aecfd6fa01978925e09069a738ab0c3ea7e5615dc23f6e6aff3043"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/command.svelte",
+      "source": "src/lib/components/ui/command/command.svelte",
+      "sha256": "dde924244d9397c2ff1f0463f2794769b6bc90127c783b4f14e0b8bb31727813"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/command/index.ts",
+      "source": "src/lib/components/ui/command/index.ts",
+      "sha256": "0e427102f2ca74f024f104aba811fc9c8852deac397bf09ed2a1d65dad36b1d7"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/dialog/dialog-close.svelte",
@@ -428,9 +508,99 @@
       "sha256": "2950b1d3e4e0bbf67963b251f8c68992f65080ee251b01a53cb283249d8b5c3c"
     },
     {
+      "path": "official/ui/core/src/lib/components/ui/field/field-content.svelte",
+      "source": "src/lib/components/ui/field/field-content.svelte",
+      "sha256": "e8f543c77c1f7aef41687c3442264a1ce7aed4318df631654668358d73da8800"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-description.svelte",
+      "source": "src/lib/components/ui/field/field-description.svelte",
+      "sha256": "56a88a3c2488c0c8ae7ab59a2cf4da347a0d46d4c5c114d1501f51678a56fec8"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-error.svelte",
+      "source": "src/lib/components/ui/field/field-error.svelte",
+      "sha256": "337f95f8543b243eca12d71167867b3d6aa547fe21c72d8366d883caaee53183"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-group.svelte",
+      "source": "src/lib/components/ui/field/field-group.svelte",
+      "sha256": "acde4b7d543e85980632f40bb7737e7d026db5282da48f09ee27f6d2a7dfaf23"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-label.svelte",
+      "source": "src/lib/components/ui/field/field-label.svelte",
+      "sha256": "464a93faaabc18fef3d0cce78828eae1b3455b56d932d8925bfb8f709c21f5d3"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-legend.svelte",
+      "source": "src/lib/components/ui/field/field-legend.svelte",
+      "sha256": "0699a65634d4c128a39c9d40f560a8d363b301cebf1564b3a5c858c5946b7877"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-separator.svelte",
+      "source": "src/lib/components/ui/field/field-separator.svelte",
+      "sha256": "53aa912bbac0e2f64ca3864eee9f3d2785331e447e453ae8d9b1c8afacbe2a6e"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-set.svelte",
+      "source": "src/lib/components/ui/field/field-set.svelte",
+      "sha256": "24f6dab413c435698a020f3790d65c5187cc04b46ee509775fe744cb7fd38068"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field-title.svelte",
+      "source": "src/lib/components/ui/field/field-title.svelte",
+      "sha256": "d1a07b6769ad4106bd189b089b406f159eed7e163ec7948ef0c205efcc03f51b"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/field.svelte",
+      "source": "src/lib/components/ui/field/field.svelte",
+      "sha256": "dcb11908b3064cab92e2500106e7863b502acfd83ced053cb0ed95d3c7bdbd65"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/field/index.ts",
+      "source": "src/lib/components/ui/field/index.ts",
+      "sha256": "f23a9216b464c2d979b5994b8088e915e4ae8b69d1ee8eaa611ea336a8971e05"
+    },
+    {
       "path": "official/ui/core/src/lib/components/ui/info-popover.svelte",
       "source": "src/lib/components/ui/info-popover.svelte",
       "sha256": "dc53015e5267adbc6747c059211797ba19b82691b083277626cdbdae509d42ca"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/index.ts",
+      "source": "src/lib/components/ui/input-group/index.ts",
+      "sha256": "1dd120de081b76517fb92d58822cf8966457dd283ab34454e14225cfd66d8907"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group-addon.svelte",
+      "source": "src/lib/components/ui/input-group/input-group-addon.svelte",
+      "sha256": "03d926ce688aea0f098282f0a3df378c1b09598f9ab2fc2a332239e7ce10b93b"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group-button.svelte",
+      "source": "src/lib/components/ui/input-group/input-group-button.svelte",
+      "sha256": "cc304c6e1867056827069dbe0750281c731aa3d06b4b6d9a2e93a0e5abd18cbc"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group-input.svelte",
+      "source": "src/lib/components/ui/input-group/input-group-input.svelte",
+      "sha256": "6e586f4e325202ebed463a06a4dce234684da339eace1e340690def34be85ab5"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group-text.svelte",
+      "source": "src/lib/components/ui/input-group/input-group-text.svelte",
+      "sha256": "40ef12fa4b276a1ae6ffda62224e15bab02f8c775d57a8558ce5f017dd51d0e9"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group-textarea.svelte",
+      "source": "src/lib/components/ui/input-group/input-group-textarea.svelte",
+      "sha256": "3049c70a901de4e891c226367c708487ca17b12031242cd7d96584813780ae7e"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/input-group/input-group.svelte",
+      "source": "src/lib/components/ui/input-group/input-group.svelte",
+      "sha256": "d6151ff1466749ec4eb7210d3c6241c98d828e4f5560225e7ac5eea601a03776"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/input/index.ts",
@@ -451,16 +621,6 @@
       "path": "official/ui/core/src/lib/components/ui/label/label.svelte",
       "source": "src/lib/components/ui/label/label.svelte",
       "sha256": "c507342caa35501c04b10c74bb56b24ef6091780811121a05fcc44ebee5bf475"
-    },
-    {
-      "path": "official/ui/core/src/lib/components/ui/native-select/index.ts",
-      "source": "src/lib/components/ui/native-select/index.ts",
-      "sha256": "2ab5452a3f46caddf376ba6fc4835e310c50964086c0b4b9ba520014a4cb3303"
-    },
-    {
-      "path": "official/ui/core/src/lib/components/ui/native-select/native-select.svelte",
-      "source": "src/lib/components/ui/native-select/native-select.svelte",
-      "sha256": "7d52e7bc04fd6a2335762736e89df77525285987b5f1cbebfc978b851fce359b"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/popover/index.ts",
@@ -508,6 +668,86 @@
       "sha256": "88a72d59179a2180e41595c30e6fbc12116a752c28e187aa7d0d48f59a9cf6fe"
     },
     {
+      "path": "official/ui/core/src/lib/components/ui/select/index.ts",
+      "source": "src/lib/components/ui/select/index.ts",
+      "sha256": "784e326fe06ab2d3f1bcc8580e79da0c8a6699a3f7252c666287dc67d51bd5bb"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-content.svelte",
+      "source": "src/lib/components/ui/select/select-content.svelte",
+      "sha256": "6d5aac036b82a4b7b1879d45d74a3478f500a1e127823a81aa21480164a8ca5e"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-group-heading.svelte",
+      "source": "src/lib/components/ui/select/select-group-heading.svelte",
+      "sha256": "b8918e2bed77c55ecb973b7444b4681a5a5e45d6ad9c833be2f5bb153eafd23f"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-group.svelte",
+      "source": "src/lib/components/ui/select/select-group.svelte",
+      "sha256": "a8019046c7b483035a4ff0f0eacf5c1fcabb5124fcdeaf1047fffa191a71b364"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-item.svelte",
+      "source": "src/lib/components/ui/select/select-item.svelte",
+      "sha256": "bc547a3f2933a44a4841be0e1eda4728388ed5a7437acf4a8895174dd98006c0"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-label.svelte",
+      "source": "src/lib/components/ui/select/select-label.svelte",
+      "sha256": "0a5dff1e4cd8f7cd356058c3f906b927966f70b8f75e6a75cd8dc6c18e89670d"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-portal.svelte",
+      "source": "src/lib/components/ui/select/select-portal.svelte",
+      "sha256": "ce44fa23e502073b6adbe8ef78c130a50736519cb9adce2bb83f124a4e9b1df1"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-scroll-down-button.svelte",
+      "source": "src/lib/components/ui/select/select-scroll-down-button.svelte",
+      "sha256": "a635c5f49750c7d37d744364d23d79eb809785235069b56a4fa76ea5cfe8b5e8"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-scroll-up-button.svelte",
+      "source": "src/lib/components/ui/select/select-scroll-up-button.svelte",
+      "sha256": "550d66d51f3862196a0c2eb890b2ee990bc4a8396c236e976aa2bbe2da8d3d59"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-separator.svelte",
+      "source": "src/lib/components/ui/select/select-separator.svelte",
+      "sha256": "349c9e2b9d235ba9e048eedda09b9fd2734d1b0bf401215c007eb39ec34301ce"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select-trigger.svelte",
+      "source": "src/lib/components/ui/select/select-trigger.svelte",
+      "sha256": "2e1194b3343a38ade322ad392e289d6aaa1db1eb111927ea0acc183b75d922a2"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/select/select.svelte",
+      "source": "src/lib/components/ui/select/select.svelte",
+      "sha256": "2fa2ce10271bef8bac0b08151cf115f4771282d3b1df78d0d22334debfd0d882"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/separator/index.ts",
+      "source": "src/lib/components/ui/separator/index.ts",
+      "sha256": "d890000fb9299ad3b1e7026b60caf1d22ad87b0925da01961176b06751929725"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/separator/separator.svelte",
+      "source": "src/lib/components/ui/separator/separator.svelte",
+      "sha256": "b65afc6c8d01c823160dcc0759b528e68805ef2baf467380edc35ab48904f790"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/switch/index.ts",
+      "source": "src/lib/components/ui/switch/index.ts",
+      "sha256": "29fe3052a55b69e37d9995a3a74ad196bda339c438596bda0dac0bde426a420b"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/switch/switch.svelte",
+      "source": "src/lib/components/ui/switch/switch.svelte",
+      "sha256": "a36273a627ed88806f0a8889c52856d2d791481ece5c217216cf647c2d4cc172"
+    },
+    {
       "path": "official/ui/core/src/lib/components/ui/textarea/index.ts",
       "source": "src/lib/components/ui/textarea/index.ts",
       "sha256": "40cb5fae81337168346ac9375fc7bbdb54adb86459e33888c0745f03546fdb0a"
@@ -516,6 +756,31 @@
       "path": "official/ui/core/src/lib/components/ui/textarea/textarea.svelte",
       "source": "src/lib/components/ui/textarea/textarea.svelte",
       "sha256": "5ebe288767e7e3f7b6b97e84ef2acdbcedb90453475e4c557bd8d0fd58d55017"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/toggle-group/index.ts",
+      "source": "src/lib/components/ui/toggle-group/index.ts",
+      "sha256": "bf1fbf2a05265a8520afd79845049548688b1c040441892fec5d8fc8d4971585"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/toggle-group/toggle-group-item.svelte",
+      "source": "src/lib/components/ui/toggle-group/toggle-group-item.svelte",
+      "sha256": "8a8022895a726b13e83ecfeba456ff47b08dc3431fce1d69ca70db952e391da2"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/toggle-group/toggle-group.svelte",
+      "source": "src/lib/components/ui/toggle-group/toggle-group.svelte",
+      "sha256": "7fc92adc5d6940a5b505df0e9d9dc8f78043358dd09b3848bc4fa253419b9ea7"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/toggle/index.ts",
+      "source": "src/lib/components/ui/toggle/index.ts",
+      "sha256": "96772363857f0c48a0b412dd27a84857a5940273e02b583ae03ebcf2aeda50ef"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/toggle/toggle.svelte",
+      "source": "src/lib/components/ui/toggle/toggle.svelte",
+      "sha256": "50edb677c51a613cae91d66c6fbc489d809abe7527ed475cb5fe0c11f4fcb4e3"
     },
     {
       "path": "official/ui/core/src/lib/components/user-avatar.svelte",

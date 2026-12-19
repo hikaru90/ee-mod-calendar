@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { ReminderMinutes } from '../types'
-  import { enhance, ErrorNotice, NativeSelect } from 'eigen-sdk/official/ui'
+  import { tick, untrack } from 'svelte'
+  import { enhance, ErrorNotice, Field, Select } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { REMINDER_CHOICES } from '../types'
 
   /**
    * The person's reminder setting (plan/calendar.md K3): a push to their phone this many minutes
-   * before each of their events, or none. A row in Settings › New events; a pick saves at once with
-   * ?/reminder (calendar.set_reminder).
+   * before each of their events, or none. A row in Settings › New events (shadcn Field + Select); a
+   * pick saves at once with ?/reminder (calendar.set_reminder).
    */
   let {
     minutes,
@@ -21,30 +22,39 @@
 
   const label = (n: number) =>
     n === 0 ? m.calendar_reminder_at_start() : m.calendar_reminder_before({ minutes: n })
+  const CHOICES = $derived([
+    ...REMINDER_CHOICES.map((n) => ({ value: String(n), label: label(n) })),
+    { value: 'off', label: m.calendar_reminder_off() },
+  ])
+  let value = $state(untrack(() => (minutes === null ? 'off' : String(minutes))))
+  let form = $state<HTMLFormElement | null>(null)
+  async function save() {
+    await tick()
+    form?.requestSubmit()
+  }
 </script>
 
 <form
+  bind:this={form}
   method="POST"
   action="?/reminder"
-  class="grid gap-1 py-3"
+  class="py-3"
   use:enhance={() =>
     async ({ update }) =>
       update({ reset: false })}
   data-testid="calendar-reminder"
 >
-  <div class="flex items-center justify-between gap-4">
-    <label for="calendar-reminder-minutes" class="text-sm font-medium">{m.calendar_reminder_label()}</label>
-    <NativeSelect
-      id="calendar-reminder-minutes"
-      name="reminderMinutes"
-      class="w-44"
-      value={minutes === null ? 'off' : String(minutes)}
-      onchange={(e) => e.currentTarget.form?.requestSubmit()}
-    >
-      {#each REMINDER_CHOICES as n (n)}<option value={String(n)}>{label(n)}</option>{/each}
-      <option value="off">{m.calendar_reminder_off()}</option>
-    </NativeSelect>
-  </div>
-  <p class="text-xs text-muted-foreground">{m.calendar_reminder_hint()}</p>
-  {#if error}<ErrorNotice {...error} class="text-xs" />{/if}
+  <Field.Field orientation="horizontal">
+    <Field.Content>
+      <Field.Label for="calendar-reminder-minutes">{m.calendar_reminder_label()}</Field.Label>
+      <Field.Description>{m.calendar_reminder_hint()}</Field.Description>
+    </Field.Content>
+    <Select.Root type="single" name="reminderMinutes" bind:value onValueChange={save}>
+      <Select.Trigger id="calendar-reminder-minutes" class="w-44">{CHOICES.find((c) => c.value === value)?.label}</Select.Trigger>
+      <Select.Content class="z-[70]">
+        {#each CHOICES as c (c.value)}<Select.Item value={c.value} label={c.label} />{/each}
+      </Select.Content>
+    </Select.Root>
+  </Field.Field>
+  {#if error}<ErrorNotice {...error} class="mt-2 text-xs" />{/if}
 </form>

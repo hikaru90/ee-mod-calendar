@@ -7,7 +7,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Settings from '@lucide/svelte/icons/settings'
   import { onMount } from 'svelte'
-  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
+  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, ButtonGroup, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
   import type { PageProps as ModulePageProps } from 'eigen-sdk/official/ui/types'
   import { m } from '../../../m'
   import { editDraft, newDraft, proposalDraft } from '../../../form'
@@ -181,21 +181,23 @@
   </PageHeader>
 
   <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex min-w-0 items-center gap-1">
+    <div class="flex min-w-0 items-center gap-2">
       <Button href={href(data.view, data.today)} variant="outline">{m.calendar_page_today()}</Button>
-      <Button
-        href={href(data.view, shiftDate(data.view, data.date, -1))}
-        variant="ghost"
-        size="icon"
-        aria-label={previousLabel[data.view]()}><ChevronLeft aria-hidden="true" /></Button
-      >
-      <Button
-        href={href(data.view, shiftDate(data.view, data.date, 1))}
-        variant="ghost"
-        size="icon"
-        aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
-      >
-      <h2 class="ml-1 flex min-w-0 items-center gap-2 text-base font-semibold" data-testid="calendar-heading">
+      <ButtonGroup.Root>
+        <Button
+          href={href(data.view, shiftDate(data.view, data.date, -1))}
+          variant="outline"
+          size="icon"
+          aria-label={previousLabel[data.view]()}><ChevronLeft aria-hidden="true" /></Button
+        >
+        <Button
+          href={href(data.view, shiftDate(data.view, data.date, 1))}
+          variant="outline"
+          size="icon"
+          aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
+        >
+      </ButtonGroup.Root>
+      <h2 class="flex min-w-0 items-center gap-2 text-base font-semibold" data-testid="calendar-heading">
         <span class="truncate">{data.heading}</span>
         {#if data.view !== 'month'}
           <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
@@ -218,18 +220,16 @@
           <WeekViewToggle week={data.week} />
         </form>
       {/if}
-      <nav class="flex h-8 items-center rounded-full border border-border p-0.5" aria-label={m.calendar_page_view_nav()}>
+      <ButtonGroup.Root aria-label={m.calendar_page_view_nav()}>
         {#each VIEWS as v (v)}
-          <a
+          <Button
             href={href(v, data.date)}
+            variant={data.view === v ? 'secondary' : 'outline'}
             aria-current={data.view === v ? 'page' : undefined}
-            class="flex h-full items-center rounded-full px-3 text-xs {data.view === v
-              ? 'bg-foreground/[0.08] font-medium text-foreground'
-              : 'text-muted-foreground hover:text-foreground'}"
-            data-testid="calendar-view-{v}">{VIEW_LABELS[v]()}</a
+            data-testid="calendar-view-{v}">{VIEW_LABELS[v]()}</Button
           >
         {/each}
-      </nav>
+      </ButtonGroup.Root>
     </div>
   </div>
   {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}

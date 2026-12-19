@@ -8,7 +8,7 @@
   import LayoutGrid from '@lucide/svelte/icons/layout-grid'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import X from '@lucide/svelte/icons/x'
-  import { enhance, ErrorNotice, Dialog } from 'eigen-sdk/official/ui'
+  import { enhance, Button, ErrorNotice, Dialog } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import DefaultVisibilitySetting from './default-visibility-setting.svelte'
   import ReminderSetting from './reminder-setting.svelte'
@@ -85,18 +85,16 @@
       >
         <Dialog.Title class="sr-only px-2 pt-1 pb-2 text-sm font-semibold sm:not-sr-only">{m.calendar_settings_title()}</Dialog.Title>
         {#each SECTIONS as s (s.id)}
-          <button
-            type="button"
-            class="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm whitespace-nowrap transition-colors {current.id === s.id
-              ? 'bg-background font-medium text-foreground shadow-xs'
-              : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'}"
+          <Button
+            variant={current.id === s.id ? 'secondary' : 'ghost'}
+            class="shrink-0 justify-start"
             aria-current={current.id === s.id ? 'page' : undefined}
             onclick={() => (section = s.id)}
             data-testid="calendar-settings-{s.id}"
           >
-            <s.icon class="size-4 shrink-0" aria-hidden="true" />
+            <s.icon aria-hidden="true" />
             {s.label}
-          </button>
+          </Button>
         {/each}
       </nav>
 
