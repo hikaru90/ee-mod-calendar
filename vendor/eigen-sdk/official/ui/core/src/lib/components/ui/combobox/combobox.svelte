@@ -8,7 +8,7 @@
   import Check from '@lucide/svelte/icons/check'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import { cn } from '../../../utils.js'
-  import { fuzzyFilter } from '../../../search/fuzzy'
+  import { fuzzyFilter } from './fuzzy'
 
   /**
    * One choice out of a long list, found by typing (owner 2026-12-19: the time zone drop-down

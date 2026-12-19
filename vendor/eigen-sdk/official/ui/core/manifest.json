@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "36e36d161a20bb9c2d59fc0ce953844c7d7de03c",
+  "commit": "56cd51b1d7dfaf0c1be36d11aeb93f32e6ae7d93",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -125,7 +125,7 @@
     {
       "path": "official/ui/core/src/lib/components/event-form/guest-picker.svelte",
       "source": "src/lib/components/event-form/guest-picker.svelte",
-      "sha256": "64474f2cedd9621918b464e262b311e9ecf0af62d80e9f69e6d339ce45522985"
+      "sha256": "5149d978999a0d77712b0c66878761397f78f43ead0eb2026489fced2b81aae0"
     },
     {
       "path": "official/ui/core/src/lib/components/keys/enter-sends.ts",
@@ -355,7 +355,12 @@
     {
       "path": "official/ui/core/src/lib/components/ui/combobox/combobox.svelte",
       "source": "src/lib/components/ui/combobox/combobox.svelte",
-      "sha256": "697ad30e758e23b57fa029fa516a549bc4ceba865b29fa3fe8e1f5bca41d0f55"
+      "sha256": "fa0f4d1ea6c3549936d78798de8931a00d2fc20d5fc25faa99e6de8b5b18ddb4"
+    },
+    {
+      "path": "official/ui/core/src/lib/components/ui/combobox/fuzzy.ts",
+      "source": "src/lib/components/ui/combobox/fuzzy.ts",
+      "sha256": "6907ee2d5710a04edc56505332d9040617209f26790f35d01054a02d3e9da21c"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/combobox/index.ts",
@@ -786,11 +791,6 @@
       "path": "official/ui/core/src/lib/pwa/push-prompt.ts",
       "source": "src/lib/pwa/push-prompt.ts",
       "sha256": "72f3c8ce03dd2f49c6d496ec3ec3b47aea1ecbed3c72db6bdd1def426d0a83ba"
-    },
-    {
-      "path": "official/ui/core/src/lib/search/fuzzy.ts",
-      "source": "src/lib/search/fuzzy.ts",
-      "sha256": "6907ee2d5710a04edc56505332d9040617209f26790f35d01054a02d3e9da21c"
     },
     {
       "path": "official/ui/core/src/lib/shell/area-nav.ts",

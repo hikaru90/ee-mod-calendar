@@ -15,7 +15,7 @@
   import { Label } from '../ui/label'
   import UserAvatar from '../user-avatar.svelte'
   import { m } from '../../paraglide/messages.js'
-  import { fuzzyFilter } from '../../search/fuzzy'
+  import { fuzzyFilter } from '../ui/combobox/fuzzy'
 
   /**
    * "Who" of the shared event form (Calls' New call, the Calendar's New event). One field (owner
