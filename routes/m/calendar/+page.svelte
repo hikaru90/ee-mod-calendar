@@ -260,7 +260,7 @@
       data-testid="calendar-proposals"
     >
       <h2 id="calendar-proposals-heading" class="text-sm font-semibold">{m.calendar_page_from_mail()}</h2>
-      <div class="grid gap-2 md:grid-cols-2">
+      <div class="grid gap-2 @lg:grid-cols-2">
         {#each data.proposals as p (p.id)}
           <ProposalCard
             proposal={p}
@@ -273,7 +273,7 @@
     </section>
   {/if}
 
-  <div class="mt-4 grid gap-6 {sidePanelHidden ? '' : 'lg:grid-cols-[minmax(0,1fr)_18rem]'}">
+  <div class="mt-4 grid gap-6 {sidePanelHidden ? '' : '@3xl:grid-cols-[minmax(0,1fr)_18rem]'}">
     <div class="min-w-0">
       {#if data.leftOut.count > 0}
         <form method="POST" action="?/weekView" class="mb-2 flex justify-end" use:enhance>
