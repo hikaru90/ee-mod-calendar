@@ -6,6 +6,7 @@
   import { flushSync, untrack } from 'svelte'
   import { AgendaField, agendaInput, deserialize, enhance, ErrorNotice, Button, Dialog, Input, Label, GuestPicker, Textarea } from 'eigen-sdk/official/ui'
   import type { AgendaRow, AgentReport } from 'eigen-sdk/official/ui'
+  import Sparkles from '@lucide/svelte/icons/sparkles'
   import { m } from '../m'
   import { WEEKDAYS, type Weekday } from '../recurrence'
   import { callAgendaPath, CALENDAR_LIMITS, VISIBILITIES, VISIBILITY_COPY } from '../types'
@@ -310,16 +311,22 @@
         >
           <Label for="event-describe">{m.calendar_describe_label()}</Label>
           <input type="hidden" name="timeZone" value={f.timeZone} />
-          <div class="flex items-center gap-2">
+          <!-- The AI edge (owner 2026-12-20, core .ai-edge): the AI fills this in, so it wears the
+               Ask field's yellow ring — a yellow mark, the field, Fill in inside the pill. -->
+          <div class="ai-edge flex min-h-11 items-center gap-2 rounded-full py-1 pr-1.5 pl-1.5" data-testid="event-describe-field">
+            <span class="grid size-8 shrink-0 place-items-center rounded-full bg-(--tone-yellow) text-[#111]" aria-hidden="true">
+              <Sparkles class="size-4" strokeWidth={1.75} />
+            </span>
             <Input
               id="event-describe"
               name="text"
               maxlength={300}
               placeholder={m.calendar_describe_placeholder()}
-              containerClass="flex-1"
+              containerClass="min-w-0 flex-1"
+              class="h-9 border-0 bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent"
               bind:value={description}
             />
-            <Button type="submit" variant="outline" size="sm" disabled={describing || description.trim() === ''}
+            <Button type="submit" size="sm" disabled={describing || description.trim() === ''}
               >{describing ? m.calendar_describe_filling() : m.calendar_describe_fill()}</Button
             >
           </div>
