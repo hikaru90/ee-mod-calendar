@@ -33,6 +33,19 @@ function posted() {
   return eventFormInput(new FormData(form))
 }
 
+/** Picks one option of a shadcn Select (bits-ui: the trigger is a combobox, its items options). */
+async function pick(select: ReturnType<typeof page.getByRole>, option: string) {
+  await select.click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+}
+
+/** Adds a colleague in the guest field (a Popover + Command combobox: colleagues are options). */
+async function pickColleague(name: string) {
+  await page.getByRole('button', { name: 'Guests', exact: true }).click()
+  await page.getByRole('option', { name }).click()
+  await userEvent.keyboard('{Escape}')
+}
+
 const seriesInstance: EventDraft = {
   ...newDraft({ day: '2026-11-16', time: '10:00', timeZone: 'Europe/Berlin', visibility: 'busy' }),
   id: 's1',
@@ -54,12 +67,18 @@ describe('event-dialog.svelte', () => {
       timeZones,
     })
     await expect.element(page.getByRole('heading', { name: 'New event' })).toBeInTheDocument()
-    await expect.element(page.getByRole('radio', { name: /^Busy/ })).toBeChecked()
-    await expect.element(page.getByText('Colleagues see “Out of office” and the time.')).toBeInTheDocument()
+    const visibility = page.getByRole('combobox', { name: 'What colleagues see' })
+    await expect.element(visibility).toHaveTextContent('Busy')
+    await expect.element(page.getByText('Colleagues see “Busy” and the time.')).toBeInTheDocument()
+    await pick(visibility, 'Visible to the company')
     await expect.element(page.getByText('Colleagues see the title and time.')).toBeInTheDocument()
+    expect(posted().input.visibility).toBe('company')
     await page.getByRole('textbox', { name: 'Title' }).fill('Call with Northwind')
-    await page.getByRole('radio', { name: /^Private/ }).click()
-    await page.getByRole('checkbox', { name: 'Ben Ode' }).click()
+    await pick(visibility, 'Private')
+    await expect.element(visibility).toHaveTextContent('Private')
+    await expect.element(page.getByText('Colleagues see “Out of office” and the time.')).toBeInTheDocument()
+    await pickColleague('Ben Ode')
+    await expect.element(page.getByTestId('event-person-chip')).toHaveTextContent('Ben Ode')
     expect(posted()).toEqual({
       id: null,
       occurrenceStart: null,
@@ -85,10 +104,14 @@ describe('event-dialog.svelte', () => {
   it('repeats weekly on the days picked, until a day', async () => {
     render(EventDialog, { open: true, draft: newDraft({ day: '2026-11-16', time: '09:00', timeZone: 'UTC', visibility: 'company' }), members, timeZones })
     await page.getByRole('textbox', { name: 'Title' }).fill('Standup')
-    await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('WEEKLY')
-    await page.getByRole('checkbox', { name: 'Monday' }).click()
-    await page.getByRole('checkbox', { name: 'Thursday' }).click()
-    await page.getByRole('combobox', { name: 'Ends' }).selectOptions('on')
+    await page.getByRole('checkbox', { name: 'Repeats' }).click()
+    // Ticked, it repeats weekly on the start's weekday (the 16th is a Monday); more days are pressed in.
+    await expect.element(page.getByRole('combobox', { name: 'Repeat', exact: true })).toHaveTextContent('week')
+    await expect.element(page.getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(page.getByRole('button', { name: 'Thursday' })).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Thursday' }).click()
+    await expect.element(page.getByRole('button', { name: 'Thursday' })).toHaveAttribute('aria-pressed', 'true')
+    await pick(page.getByRole('combobox', { name: 'Ends' }), 'Ends on')
     await page.getByLabelText('Last day').fill('2026-12-31')
     expect(posted().input.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20261231')
   })
@@ -104,22 +127,22 @@ describe('event-dialog.svelte', () => {
   it('an instance of a repeating event: “this event” changes just it; “all events” shows the series’ time, repeat and guests', async () => {
     render(EventDialog, { open: true, draft: seriesInstance, members, timeZones })
     await expect.element(page.getByRole('radio', { name: 'This event' })).toBeChecked()
-    await expect.element(page.getByLabelText('Starts')).toHaveValue('2026-11-16')
+    await expect.element(page.getByLabelText('Date')).toHaveValue('2026-11-16')
     expect(page.getByTestId('event-repeat').query()).toBeNull()
     expect(page.getByTestId('event-section-who').query()).toBeNull()
     expect(posted()).toMatchObject({ id: 's1', occurrenceStart: '2026-11-16T09:00:00.000Z' })
     expect(posted().input).not.toHaveProperty('rrule')
 
     await page.getByRole('radio', { name: 'All events' }).click()
-    await expect.element(page.getByLabelText('Starts')).toHaveValue('2026-11-02')
+    await expect.element(page.getByLabelText('Date')).toHaveValue('2026-11-02')
     await expect.element(page.getByTestId('event-repeat')).toBeInTheDocument()
-    await expect.element(page.getByRole('checkbox', { name: 'Ben Ode' })).toBeChecked()
+    await expect.element(page.getByTestId('event-person-chip')).toHaveTextContent('Ben Ode')
     expect(posted()).toMatchObject({ id: 's1', occurrenceStart: null, input: { start: '2026-11-02T10:00', rrule: 'FREQ=WEEKLY;BYDAY=MO' } })
 
     // Wish 0c0b55be: the choice goes back and forth.
     await page.getByRole('radio', { name: 'This event' }).click()
     await expect.element(page.getByRole('radio', { name: 'This event' })).toBeChecked()
-    await expect.element(page.getByLabelText('Starts')).toHaveValue('2026-11-16')
+    await expect.element(page.getByLabelText('Date')).toHaveValue('2026-11-16')
     expect(page.getByTestId('event-repeat').query()).toBeNull()
   })
 
@@ -166,12 +189,13 @@ describe('event-dialog.svelte', () => {
       members,
       timeZones,
     })
-    await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('MONTHLY')
+    await page.getByRole('checkbox', { name: 'Repeats' }).click()
+    await pick(page.getByRole('combobox', { name: 'Repeat', exact: true }), 'month')
     const by = page.getByTestId('event-repeat-monthly-by')
-    await expect.element(by).toHaveValue('weekday')
     await expect.element(by).toHaveTextContent('On the second Tuesday')
     expect(posted().input.rrule).toBe('FREQ=MONTHLY;BYDAY=2TU')
-    await by.selectOptions('day')
+    await pick(by, 'On day 10')
+    await expect.element(by).toHaveTextContent('On day 10')
     expect(posted().input.rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=10')
   })
 
@@ -205,7 +229,8 @@ describe('event-dialog.svelte', () => {
     })
     await expect.element(page.getByRole('heading', { name: 'Appointment from mail' })).toBeInTheDocument()
     await expect.element(page.getByText('Not on your calendar yet. Saving adds it and sends the invitation to the guests outside the company.')).toBeInTheDocument()
-    await expect.element(page.getByTestId('event-guest')).toHaveTextContent('Mara Voss <mara@sender.example>')
+    await expect.element(page.getByTestId('event-guest')).toHaveTextContent('Mara Voss')
+    await expect.element(page.getByTestId('event-guest')).toHaveAttribute('data-email', 'mara@sender.example')
     await expect.element(page.getByRole('button', { name: 'Save and send invitation' })).toBeInTheDocument()
     expect(posted()).toMatchObject({
       id: null,
@@ -237,9 +262,20 @@ describe('event-dialog.svelte', () => {
     )
     await page.getByRole('textbox', { name: 'Title' }).fill('Kick-off')
     await page.getByRole('textbox', { name: 'Description' }).fill('Bring the numbers')
-    await page.getByLabelText('Guests (email)').fill('kunde@example.org')
-    await userEvent.keyboard('{Enter}')
-    await page.getByRole('checkbox', { name: 'Video call in our workspace' }).click()
+    // Typing an address also asks the page's ?/people for contacts (none here): it is invited as typed.
+    const people = vi.spyOn(window, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ type: 'success', status: 200, data: stringify({ suggestions: [] }) }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    await page.getByRole('button', { name: 'Guests', exact: true }).click()
+    await page.getByPlaceholder('Add people by name or email').last().fill('kunde@example.org')
+    await expect.poll(() => people.mock.calls.some(([url]) => String(url).includes('?/people'))).toBe(true)
+    people.mockRestore()
+    await page.getByRole('option', { name: 'Invite kunde@example.org' }).click()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(page.getByTestId('event-guest')).toHaveAttribute('data-email', 'kunde@example.org')
+    await page.getByRole('checkbox', { name: 'Add video call' }).click()
     await expect.element(page.getByTestId('event-call-info')).toHaveTextContent(/sends an invitation with the call link to the guests’ email addresses/)
     expect(document.querySelector('[name="callLink"]')).toBeNull()
     const out = posted()
@@ -295,21 +331,22 @@ describe('event-dialog.svelte', () => {
         members,
         timeZones,
       })
-      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      const call = page.getByRole('checkbox', { name: 'Add video call' })
       await call.click()
       expect(posted().withCall).toBe(true)
       await call.click()
-      await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('WEEKLY')
+      await page.getByRole('checkbox', { name: 'Repeats' }).click()
       await expect.element(call).toBeDisabled()
       await expect.element(page.getByText(/A video call needs a start time/)).toBeInTheDocument()
-      await page.getByRole('combobox', { name: 'Repeat' }).selectOptions('none')
+      await page.getByRole('checkbox', { name: 'Repeats' }).click()
+      await expect.element(call).toBeEnabled()
       await page.getByRole('checkbox', { name: 'All day' }).click()
       await expect.element(call).toBeDisabled()
     })
 
     it('a saved event without a call offers the same choice in the edit form (Save adds it)', async () => {
       render(EventDialog, { open: true, draft: saved, members, timeZones })
-      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      const call = page.getByRole('checkbox', { name: 'Add video call' })
       await expect.element(call).not.toBeChecked()
       await call.click()
       expect(posted()).toMatchObject({ id: 'e1', withCall: true, hadCall: false })
@@ -318,7 +355,7 @@ describe('event-dialog.svelte', () => {
 
     it('an event with a call: ticked, Join goes to the call, unticking and Save takes it off', async () => {
       render(EventDialog, { open: true, draft: { ...saved, callId: 'c1', joinUrl: '/calls/c1' }, members, timeZones })
-      const call = page.getByRole('checkbox', { name: 'Video call in our workspace' })
+      const call = page.getByRole('checkbox', { name: 'Add video call' })
       await expect.element(call).toBeChecked()
       await expect.element(page.getByRole('link', { name: 'Join call' })).toHaveAttribute('href', '/calls/c1')
       await expect.element(page.getByText(/The call is booked for this time/)).toBeInTheDocument()
