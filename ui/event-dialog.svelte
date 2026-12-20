@@ -360,8 +360,8 @@
         {#if start.joinUrl}<div>
             <dt class="text-muted-foreground">{m.calendar_call_label()}</dt>
             <dd class="flex flex-wrap items-center gap-2">
-              <Button href={start.joinUrl} size="sm" data-testid="event-join-call">{m.calendar_call_join()}</Button>
-              {#if start.callId}<Button href={callAgendaPath(start.callId)} size="sm" variant="outline" data-testid="event-call-agenda-link"
+              <Button href={start.joinUrl} data-testid="event-join-call">{m.calendar_call_join()}</Button>
+              {#if start.callId}<Button href={callAgendaPath(start.callId)} variant="outline" data-testid="event-call-agenda-link"
                   >{m.calendar_call_set_agenda()}</Button
                 >{/if}
             </dd>
@@ -381,7 +381,6 @@
               type="submit"
               name="response"
               value={r.value}
-              size="sm"
               variant={start.myResponse === r.value ? 'default' : 'outline'}
               aria-pressed={start.myResponse === r.value}>{r.label()}</Button
             >

@@ -144,18 +144,18 @@
       <div class="flex flex-wrap items-center gap-2">
         <form method="POST" action="?/acceptProposal" use:enhance={decide}>
           <input type="hidden" name="proposalId" value={proposal.id} />
-          <Button type="submit" size="sm" disabled={busy}>{m.calendar_accept()}</Button>
+          <Button type="submit" disabled={busy}>{m.calendar_accept()}</Button>
         </form>
         {#if onedit}
-          <Button type="button" size="sm" variant="outline" disabled={busy} onclick={onedit}
+          <Button type="button" variant="outline" disabled={busy} onclick={onedit}
             >{m.calendar_edit()}</Button
           >
         {:else if editHref}
-          <Button href={editHref} size="sm" variant="outline">{m.calendar_edit()}</Button>
+          <Button href={editHref} variant="outline">{m.calendar_edit()}</Button>
         {/if}
         <form method="POST" action="?/dismissProposal" use:enhance={decide}>
           <input type="hidden" name="proposalId" value={proposal.id} />
-          <Button type="submit" size="sm" variant="ghost" disabled={busy}>{m.calendar_dismiss()}</Button>
+          <Button type="submit" variant="ghost" disabled={busy}>{m.calendar_dismiss()}</Button>
         </form>
       </div>
     {/if}

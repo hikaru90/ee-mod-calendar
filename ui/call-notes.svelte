@@ -50,7 +50,7 @@
 <div class="grid gap-2" data-testid="event-call-notes">
   {#if notes === null}
     <div>
-      <Button type="button" size="sm" variant="outline" disabled={loading} onclick={show} data-testid="event-call-notes-show"
+      <Button type="button" variant="outline" disabled={loading} onclick={show} data-testid="event-call-notes-show"
         >{loading ? m.calendar_call_notes_loading() : m.calendar_call_notes_show()}</Button
       >
     </div>

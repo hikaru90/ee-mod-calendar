@@ -3,19 +3,12 @@ import { render } from 'vitest-browser-svelte'
 import { page } from 'vitest/browser'
 import AvailabilityPanel from './availability-panel.svelte'
 
-const members = [
-  { id: 'ana', name: 'Ana Lind' },
-  { id: 'ben', name: 'Ben Ode' },
-]
-
 describe('availability-panel.svelte', () => {
   it('shows each picked colleague’s day: busy, out of office, a company meeting’s title, or free', async () => {
     render(AvailabilityPanel, {
-      members,
-      selected: ['ana', 'ben'],
       days: ['2026-11-18'],
       timeZone: 'Europe/Berlin',
-      hidden: { view: 'day', date: '2026-11-18' },
+      clearHref: '/m/calendar?view=day&date=2026-11-18',
       people: [
         {
           memberId: 'ana',
@@ -39,15 +32,10 @@ describe('availability-panel.svelte', () => {
     await expect.element(page.getByRole('article', { name: 'Ben Ode' })).toHaveTextContent('Free')
   })
 
-  it('picks people with a plain form that keeps the view and day', async () => {
-    render(AvailabilityPanel, { members, selected: ['ben'], days: ['2026-11-18'], timeZone: 'UTC', hidden: { view: 'week', date: '2026-11-18' }, people: [] })
-    await expect.element(page.getByRole('checkbox', { name: 'Ben Ode' })).toBeChecked()
-    await expect.element(page.getByRole('checkbox', { name: 'Ana Lind' })).not.toBeChecked()
-    const form = document.querySelector<HTMLFormElement>('[data-testid="availability-form"]')!
-    expect([...new FormData(form).entries()]).toEqual([
-      ['view', 'week'],
-      ['date', '2026-11-18'],
-      ['with', 'ben'],
-    ])
+  // Picking people moved to the toolbar's availability picker (calendar 1.11.0 redesign); the panel only
+  // shows them, with Hide availability back to the calendar as it was.
+  it('hides availability by linking to the calendar without anyone picked', async () => {
+    render(AvailabilityPanel, { days: ['2026-11-18'], timeZone: 'UTC', clearHref: '/m/calendar?view=week&date=2026-11-18', people: [] })
+    await expect.element(page.getByTestId('availability-clear')).toHaveAttribute('href', '/m/calendar?view=week&date=2026-11-18')
   })
 })

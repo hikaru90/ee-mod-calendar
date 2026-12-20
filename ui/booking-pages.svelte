@@ -96,8 +96,8 @@
       {/each}
     </fieldset>
     <div class="flex gap-2">
-      <Button type="submit" size="sm">{p ? m.calendar_save() : m.calendar_booking_create()}</Button>
-      <Button type="button" variant="ghost" size="sm" onclick={() => (open = null)}>{m.calendar_cancel()}</Button>
+      <Button type="submit">{p ? m.calendar_save() : m.calendar_booking_create()}</Button>
+      <Button type="button" variant="ghost" onclick={() => (open = null)}>{m.calendar_cancel()}</Button>
     </div>
   </form>
 {/snippet}
@@ -108,7 +108,7 @@
       {m.calendar_booking_intro()}
     </p>
     {#if open !== 'new'}
-      <Button size="sm" onclick={() => (open = 'new')} data-testid="booking-new">{m.calendar_booking_new()}</Button>
+      <Button onclick={() => (open = 'new')} data-testid="booking-new">{m.calendar_booking_new()}</Button>
     {/if}
   </div>
   {#if error}<ErrorNotice {...error} class="text-xs" />{/if}
@@ -129,12 +129,12 @@
           <p class="text-xs text-muted-foreground">{m.calendar_booking_duration({ minutes: p.durationMinutes })} · {summary(p)} · {p.timeZone}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onclick={() => copy(p)}>{copied === p.id ? m.calendar_booking_copied() : m.calendar_booking_copy_link()}</Button>
-          <Button variant="outline" size="sm" onclick={() => (open = open === p.id ? null : p.id)}>{m.calendar_edit()}</Button>
+          <Button variant="outline" onclick={() => copy(p)}>{copied === p.id ? m.calendar_booking_copied() : m.calendar_booking_copy_link()}</Button>
+          <Button variant="outline" onclick={() => (open = open === p.id ? null : p.id)}>{m.calendar_edit()}</Button>
           <form method="POST" action="?/setBookingActive" use:enhance={done}>
             <input type="hidden" name="id" value={p.id} />
             <input type="hidden" name="active" value={p.active ? 'false' : 'true'} />
-            <Button type="submit" variant="ghost" size="sm">{p.active ? m.calendar_booking_switch_off() : m.calendar_booking_switch_on()}</Button>
+            <Button type="submit" variant="ghost">{p.active ? m.calendar_booking_switch_off() : m.calendar_booking_switch_on()}</Button>
           </form>
         </div>
       </div>
