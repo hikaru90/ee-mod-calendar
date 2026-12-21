@@ -27,18 +27,14 @@ export const buttonVariants = tv({
     // padding or text-size classes on top: a different size is a different `size`, never a class.
     // --btn-px is the side padding; with an icon the icon side gives 3px to the text side (owner
     // 2026-12-20: "ample padding on the other side to balance it out"). Icon-only sizes have none.
+    // The old sm/lg/icon-sm/icon-lg steps are gone (owner 2026-12-21): every module moved to these four.
     size: {
-      default: 'h-8 gap-1.5 [--btn-px:0.875rem]',
-      xs: "h-6 gap-1 [--btn-px:0.625rem] [&_svg:not([class*='size-'])]:size-3",
-      icon: 'size-8 p-0',
-      'icon-xs': "size-6 p-0 [&_svg:not([class*='size-'])]:size-3",
-      // Retired steps, kept only so module bundles built against the old four-step scale
-      // (ee-mod-crm, ee-mod-support, the hubs) still render at the nearest of the two sizes.
-      // Not in `ButtonSize`: new code cannot pick them.
-      sm: 'h-8 gap-1.5 [--btn-px:0.875rem]',
-      lg: 'h-8 gap-1.5 [--btn-px:0.875rem]',
-      'icon-sm': 'size-8 p-0',
-      'icon-lg': 'size-8 p-0',
+      // Heights come from the core's --button-h / --button-h-xs (layout.css), so a module bundle built once
+      // keeps following the core's two heights. Content never sets the height: the icon is sized to fit.
+      default: 'h-(--button-h) gap-1.5 [--btn-px:0.875rem]',
+      xs: "h-(--button-h-xs) gap-1 [--btn-px:0.625rem] [&_svg:not([class*='size-'])]:size-3",
+      icon: 'size-(--button-h) p-0',
+      'icon-xs': "size-(--button-h-xs) p-0 [&_svg:not([class*='size-'])]:size-3",
     },
   },
   defaultVariants: {

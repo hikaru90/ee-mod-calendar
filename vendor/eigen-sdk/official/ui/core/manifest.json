@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the core's scripts/sdk-vendor.mjs: the core sources the UI kit reaches, copied with $lib rewritten to relative paths. Never edit; re-vendor.",
-  "commit": "72f837f94b5ee3fa1991ae799f665da9a159b90b",
+  "commit": "1c31dd92fabe00447aea28a8f5277802d7056a51",
   "files": [
     {
       "path": "official/ui/core/contracts/official-module.ts",
@@ -380,7 +380,7 @@
     {
       "path": "official/ui/core/src/lib/components/ui/button/button-variants.ts",
       "source": "src/lib/components/ui/button/button-variants.ts",
-      "sha256": "43a1ffa491bddbbd3cdd477cdd414794df00e93116a70457d05ee893ba2e53a1"
+      "sha256": "da5e02b52389f94fefad387578607d7d27d9b61ce6bd93d08e1f061a3cf1da9a"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/button/button.svelte",
@@ -685,7 +685,7 @@
     {
       "path": "official/ui/core/src/lib/components/ui/input-group/input-group-button.svelte",
       "source": "src/lib/components/ui/input-group/input-group-button.svelte",
-      "sha256": "cc304c6e1867056827069dbe0750281c731aa3d06b4b6d9a2e93a0e5abd18cbc"
+      "sha256": "d8f1903182eb3af180ef57be06e71781c11093bd5af160608f2190a4a3aba083"
     },
     {
       "path": "official/ui/core/src/lib/components/ui/input-group/input-group-input.svelte",
