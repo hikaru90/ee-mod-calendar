@@ -182,7 +182,7 @@
 
   <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
     <div class="flex min-w-0 items-center gap-2">
-      <Button href={href(data.view, data.today)} variant="outline" size="xs">{m.calendar_page_today()}</Button>
+      <Button href={href(data.view, data.today)} variant="outline">{m.calendar_page_today()}</Button>
       <ButtonGroup.Root>
         <Button
           href={href(data.view, shiftDate(data.view, data.date, -1))}
