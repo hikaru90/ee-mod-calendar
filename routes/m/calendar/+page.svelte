@@ -7,7 +7,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Settings from '@lucide/svelte/icons/settings'
   import { onMount } from 'svelte'
-  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, ButtonGroup, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
+  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, ButtonGroup, PillTabs, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
   import type { PageProps as ModulePageProps } from 'eigen-sdk/official/ui/types'
   import { m } from '../../../m'
   import { editDraft, newDraft, proposalDraft } from '../../../form'
@@ -220,20 +220,15 @@
           <WeekViewToggle week={data.week} />
         </form>
       {/if}
-      <!-- The house pill track (PageHeader's tabs): the current view is the white pill on the muted track. -->
-      <nav class="flex w-fit gap-0.5 rounded-full bg-muted p-1" aria-label={m.calendar_page_view_nav()}>
-        {#each VIEWS as v (v)}
-          <a
-            href={href(v, data.date)}
-            aria-current={data.view === v ? 'page' : undefined}
-            class="rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring {data.view ===
-            v
-              ? 'bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]'
-              : 'text-muted-foreground hover:text-foreground'}"
-            data-testid="calendar-view-{v}">{VIEW_LABELS[v]()}</a
-          >
-        {/each}
-      </nav>
+      <!-- The one sliding segmented control (core PillTabs): the current view is the white pill that slides. -->
+      <PillTabs
+        size="sm"
+        resolved
+        label={m.calendar_page_view_nav()}
+        current={data.view}
+        tabTestId={(v) => `calendar-view-${v}`}
+        tabs={VIEWS.map((v) => ({ id: v, label: VIEW_LABELS[v](), href: href(v, data.date) }))}
+      />
     </div>
   </div>
   {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}
