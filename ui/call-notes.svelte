@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CallNotes } from '../event-calls'
-  import { Button, deserialize, ErrorNotice } from 'eigen-sdk/official/ui'
+  import { Button, Heading, deserialize, ErrorNotice } from 'eigen-sdk/official/ui'
   import type { AgentReport } from 'eigen-sdk/official/ui'
   import { uiLocale } from 'eigen-sdk/official/ui/locale'
   import { m } from '../m'
@@ -56,7 +56,7 @@
     </div>
   {:else}
     <section class="grid gap-1" aria-label={m.calendar_call_notes_summary()}>
-      <h3 class="text-sm font-medium">{m.calendar_call_notes_summary()}</h3>
+      <Heading level={3}>{m.calendar_call_notes_summary()}</Heading>
       {#if !notes.recap.readable}
         <p class="text-sm text-muted-foreground">{m.calendar_call_notes_summary_hidden()}</p>
       {:else if notes.recap.text === null}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { MemberOption } from '../types'
   import Users from '@lucide/svelte/icons/users'
-  import { Button, Checkbox, Field, Popover } from 'eigen-sdk/official/ui'
+  import { Badge, Button, Checkbox, Field, Popover } from 'eigen-sdk/official/ui'
   import { m } from '../m'
 
   /**
@@ -27,7 +27,7 @@
       <Button {...props} variant="outline" data-testid="calendar-availability-open">
         <Users aria-hidden="true" />
         {m.calendar_availability_button()}
-        {#if selected.length > 0}<span class="rounded-full bg-foreground/10 px-1.5 text-[11px] tabular-nums">{selected.length}</span>{/if}
+        {#if selected.length > 0}<Badge variant="secondary" class="tabular-nums">{selected.length}</Badge>{/if}
       </Button>
     {/snippet}
   </Popover.Trigger>

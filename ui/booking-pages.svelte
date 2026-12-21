@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BookingDto, BookingPageDto } from '../booking'
-  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import { enhance, ErrorNotice, Button, Badge, Heading } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { weekdayRows } from '../booking-form'
@@ -122,10 +122,10 @@
     <article class="grid gap-3 rounded-md border p-4" data-testid="booking-page">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="grid gap-0.5">
-          <h2 class="font-medium">
+          <Heading level={3} as="h2">
             {p.title}
-            {#if !p.active}<span class="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{m.calendar_booking_off()}</span>{/if}
-          </h2>
+            {#if !p.active}<Badge variant="muted">{m.calendar_booking_off()}</Badge>{/if}
+          </Heading>
           <p class="text-xs text-muted-foreground">{m.calendar_booking_duration({ minutes: p.durationMinutes })} · {summary(p)} · {p.timeZone}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -141,7 +141,7 @@
       <code class="truncate text-xs text-muted-foreground" data-testid="booking-link">{link(p)}</code>
       {#if open === p.id}{@render pageForm(p)}{/if}
       <div class="grid gap-1">
-        <h3 class="text-xs font-medium text-muted-foreground">{m.calendar_booking_upcoming()}</h3>
+        <Heading level={3} class="text-muted-foreground">{m.calendar_booking_upcoming()}</Heading>
         {#each upcoming(p) as b (b.id)}
           <p class="text-sm" data-testid="booking-row">{when(b.start, p.timeZone)} · {b.guestName} <span class="text-muted-foreground">({b.guestEmail})</span></p>
         {:else}

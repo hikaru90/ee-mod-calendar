@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PublicBookingView } from '../booking'
-  import { enhance, ErrorNotice, Button } from 'eigen-sdk/official/ui'
+  import { enhance, ErrorNotice, Button, Heading } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
 
@@ -48,10 +48,10 @@
   {#if data.limited}
     <p class="text-muted-foreground">{m.calendar_public_limited()}</p>
   {:else if !data.view}
-    <h1 class="text-2xl font-semibold">{m.calendar_public_missing_title()}</h1>
+    <Heading level={1}>{m.calendar_public_missing_title()}</Heading>
     <p class="text-muted-foreground">{m.calendar_public_missing_hint()}</p>
   {:else if booked}
-    <h1 class="text-2xl font-semibold">{m.calendar_public_booked()}</h1>
+    <Heading level={1}>{m.calendar_public_booked()}</Heading>
     <p>
       {m.calendar_public_booked_summary({
         title: data.view.title,
@@ -65,7 +65,7 @@
     <p class="text-muted-foreground">{m.calendar_public_confirmation({ email: booked.email })}</p>
   {:else}
     <header class="flex flex-col gap-1">
-      <h1 class="text-2xl font-semibold">{data.view.title}</h1>
+      <Heading level={1}>{data.view.title}</Heading>
       <p class="text-muted-foreground">
         {m.calendar_public_meta({ host: data.view.hostName, minutes: data.view.durationMinutes, zone: data.view.timeZone })}
       </p>

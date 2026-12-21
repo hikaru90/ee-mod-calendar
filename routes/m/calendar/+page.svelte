@@ -7,7 +7,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Settings from '@lucide/svelte/icons/settings'
   import { onMount } from 'svelte'
-  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, ButtonGroup, PillTabs, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
+  import { enhance, goto, resolve, page, ErrorNotice, PageFrame, PageHeader, Button, ButtonGroup, PillTabs, Heading, Badge, shownErrorOf, docTitle } from 'eigen-sdk/official/ui'
   import type { PageProps as ModulePageProps } from 'eigen-sdk/official/ui/types'
   import { m } from '../../../m'
   import { editDraft, newDraft, proposalDraft } from '../../../form'
@@ -197,16 +197,15 @@
           aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
         >
       </ButtonGroup.Root>
-      <h2 class="flex min-w-0 items-center gap-2 text-base font-semibold" data-testid="calendar-heading">
+      <Heading level={2} data-testid="calendar-heading">
         <span class="truncate">{data.heading}</span>
         {#if data.view !== 'month'}
           <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
-          <span
-            class="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs font-normal text-muted-foreground tabular-nums"
-            data-testid="calendar-week-number">{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</span
+          <Badge variant="muted" class="shrink-0 tabular-nums" data-testid="calendar-week-number"
+            >{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</Badge
           >
         {/if}
-      </h2>
+      </Heading>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <AvailabilityPicker
@@ -222,7 +221,6 @@
       {/if}
       <!-- The one sliding segmented control (core PillTabs): the current view is the white pill that slides. -->
       <PillTabs
-        size="sm"
         resolved
         label={m.calendar_page_view_nav()}
         current={data.view}
@@ -231,7 +229,7 @@
       />
     </div>
   </div>
-  {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2 text-[13px]" />{/if}
+  {#if weekViewError}<ErrorNotice {...weekViewError} class="mt-2" />{/if}
 
   {#if data.proposals.length > 0}
     <section
@@ -239,7 +237,7 @@
       aria-labelledby="calendar-proposals-heading"
       data-testid="calendar-proposals"
     >
-      <h2 id="calendar-proposals-heading" class="text-sm font-semibold">{m.calendar_page_from_mail()}</h2>
+      <Heading level={3} as="h2" id="calendar-proposals-heading">{m.calendar_page_from_mail()}</Heading>
       <div class="grid gap-2 @lg:grid-cols-2">
         {#each data.proposals as p (p.id)}
           <ProposalCard
@@ -257,13 +255,14 @@
     <div class="min-w-0">
       {#if data.leftOut.count > 0}
         <form method="POST" action="?/weekView" class="mb-2 flex justify-end" use:enhance>
-          <button
+          <Button
             type="submit"
             name="week"
             value="full"
-            class="rounded px-1 text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            variant="link"
+            class="h-auto px-0 text-muted-foreground underline hover:text-foreground"
             title={m.calendar_full_week_show()}
-            data-testid="calendar-left-out">{leftOutText}</button
+            data-testid="calendar-left-out">{leftOutText}</Button
           >
         </form>
       {/if}

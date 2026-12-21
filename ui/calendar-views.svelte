@@ -3,7 +3,7 @@
   import type { OccurrenceDto } from '../types'
   import { onMount, untrack } from 'svelte'
   import type { Swipe } from 'eigen-sdk/official/ui'
-  import { swipe } from 'eigen-sdk/official/ui'
+  import { swipe, Button } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { localOf, weekdayOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
@@ -212,7 +212,7 @@
   /** The colleague's colour on the left edge (inline: one hue per person). */
   const accent = (o: OccurrenceDto) => (colleague(o) ? `border-left-color: hsl(${hueOf(o.ownerId)} 55% 55%);` : '')
   const eventBox = 'absolute overflow-hidden rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
-  const pageButton = 'grid size-6 place-items-center rounded-full text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
+  const pageButton = 'flex size-6 items-center justify-center rounded-full type-body text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
 </script>
 
 <div use:swipe={{ onswipe }} style="touch-action: pan-y" data-testid="calendar-views">
@@ -307,7 +307,7 @@
           </div>
           {#if allDay.some((list) => list.length > 0)}
             <div class="border-t border-border/60" style={columns}>
-              <div class="px-1 py-1 text-right text-[13px] leading-tight text-muted-foreground">{m.calendar_all_day()}</div>
+              <div class="flex items-center justify-end px-1 py-1 text-right type-small text-muted-foreground">{m.calendar_all_day()}</div>
               {#each shown as day, d (day)}
                 <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
                   {#each allDay[d] as o (o.key)}
@@ -322,7 +322,7 @@
           <div class="relative" aria-hidden="true">
             {#each hours as h, i (h)}
               {#if i > 0}
-                <span class="absolute right-1.5 -translate-y-1/2 text-[13px] text-muted-foreground tabular-nums" style="top: {i * HOUR_PX}px">{h}</span>
+                <span class="absolute right-1.5 -translate-y-1/2 type-small text-muted-foreground tabular-nums" style="top: {i * HOUR_PX}px">{h}</span>
               {/if}
             {/each}
           </div>
@@ -359,7 +359,7 @@
       </div>
       {#if resizable && !isEqualWidths(widths)}
         <div class="mt-1 flex justify-end">
-          <button type="button" class="rounded px-1 text-[13px] text-muted-foreground hover:text-foreground hover:underline" onclick={resetWidths}>{m.calendar_views_reset_widths()}</button>
+          <Button variant="link" class="h-auto px-0 text-muted-foreground hover:text-foreground" onclick={resetWidths}>{m.calendar_views_reset_widths()}</Button>
         </div>
       {/if}
     </section>
@@ -373,7 +373,7 @@
     >
       <div class="contents" role="row">
         {#if weekNumbers}
-          <div role="columnheader" class="bg-muted/60 py-1 text-center text-[13px] text-muted-foreground" aria-label={m.calendar_views_week()}>{m.calendar_views_week_short()}</div>
+          <div role="columnheader" class="flex items-center justify-center bg-muted/60 py-1 type-small text-muted-foreground" aria-label={m.calendar_views_week()}>{m.calendar_views_week_short()}</div>
         {/if}
         {#each WEEKDAY_NAMES as name, i (i)}
           <div role="columnheader" class="bg-muted/60 py-1 text-center text-xs font-medium text-muted-foreground" aria-label={name()}>{WEEKDAY_MIN[i]()}</div>
@@ -382,17 +382,19 @@
       {#each Array.from({ length: days.length / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7)) as week (week[0])}
         <div class="contents" role="row">
           {#if weekNumbers}
-            <div role="rowheader" class="bg-muted/30 pt-1.5 text-center text-[13px] text-muted-foreground tabular-nums" aria-label={m.calendar_week_label({ week: isoWeek(week[0]) })}>{isoWeek(week[0])}</div>
+            <div role="rowheader" class="flex justify-center bg-muted/30 pt-1.5 type-small text-muted-foreground tabular-nums" aria-label={m.calendar_week_label({ week: isoWeek(week[0]) })}>{isoWeek(week[0])}</div>
           {/if}
           {#each week as day (day)}
             {@const items = dayItems(occurrences, day, timeZone)}
             {@const list = [...items.allDay, ...items.timed]}
             <div role="gridcell" class="min-h-20 min-w-0 bg-background p-0.5 sm:min-h-24 sm:p-1 {day.slice(0, 7) === month ? '' : 'text-muted-foreground'}" aria-label={longDay(day)}>
               <div class="flex items-center justify-between">
-                <a
+                <Button
                   href={dayHref(day)}
-                  class="inline-flex size-6 items-center justify-center rounded-full text-xs hover:bg-muted {day === today ? 'bg-primary text-primary-foreground hover:bg-primary' : ''}"
-                  aria-current={day === today ? 'date' : undefined}>{Number(day.slice(8))}</a
+                  variant={day === today ? 'default' : 'ghost'}
+                  size="icon-xs"
+                  class="rounded-full"
+                  aria-current={day === today ? 'date' : undefined}>{Number(day.slice(8))}</Button
                 >
                 <button type="button" class="hidden rounded px-1 text-xs text-muted-foreground hover:bg-muted sm:inline" aria-label={m.calendar_views_new_on({ day: longDay(day) })} onclick={() => oncreate(day, null)}>+</button>
               </div>

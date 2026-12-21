@@ -3,7 +3,7 @@
   import type { ProposalDto } from '../types'
   import type { SubmitFunction } from '@sveltejs/kit'
   import CalendarPlus from '@lucide/svelte/icons/calendar-plus'
-  import { enhance, ErrorNotice, Button, shownErrorOf, type ShownError } from 'eigen-sdk/official/ui'
+  import { enhance, ErrorNotice, Button, Heading, Text, shownErrorOf, type ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { longDay } from './layout'
 
@@ -83,10 +83,10 @@
     aria-labelledby={headingId}
     data-testid="calendar-proposal"
   >
-    <h3 id={headingId} class="flex items-center gap-2 font-medium">
+    <Heading level={3} id={headingId}>
       <CalendarPlus class="size-4 shrink-0" aria-hidden="true" />
       {invitation ? m.calendar_invite_heading() : (heading ?? m.calendar_proposal_heading())}
-    </h3>
+    </Heading>
     <dl class="grid gap-1">
       <div>
         <dt class="sr-only">{m.calendar_label_title()}</dt>
@@ -121,24 +121,23 @@
     </dl>
 
     {#if proposal.state === 'accepted'}
-      <p class="text-[13px]" role="status" data-testid="calendar-proposal-accepted">
+      <Text as="p" role="status" data-testid="calendar-proposal-accepted">
         {invitation ? m.calendar_invite_accepted() : m.calendar_proposal_accepted({ guests: guests.join(', ') })}
         {#if calendarHref}<a class="underline underline-offset-4" href={calendarHref}
             >{m.calendar_proposal_open()}</a
           >{/if}
-      </p>
+      </Text>
     {:else}
-      <p class="text-[13px] text-muted-foreground">
+      <Text as="p" tone="muted">
         {invitation
           ? proposal.replacesEventId
             ? m.calendar_invite_pending_moved()
             : m.calendar_invite_pending()
           : m.calendar_proposal_pending({ guests: guests.join(', ') })}
-      </p>
+      </Text>
       {#if error}<ErrorNotice
           {...error}
           attempted="Accepting or dismissing an appointment found in a mail"
-          class="text-[13px]"
           testid="calendar-proposal-error"
         />{/if}
       <div class="flex flex-wrap items-center gap-2">

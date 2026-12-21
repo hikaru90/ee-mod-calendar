@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FreeBusyDto } from '../types'
   import X from '@lucide/svelte/icons/x'
+  import { Button, Heading, Text } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { localOf } from '../time'
   import { dayItems, longDay } from './layout'
@@ -30,20 +31,22 @@
 <section class="grid gap-3" aria-labelledby="availability-title" data-testid="availability-results">
   <div class="flex items-start justify-between gap-2">
     <div>
-      <h2 id="availability-title" class="text-sm font-semibold">{m.calendar_availability_title()}</h2>
-      <p class="text-xs text-muted-foreground">{m.calendar_availability_hint()}</p>
+      <Heading level={3} as="h2" id="availability-title">{m.calendar_availability_title()}</Heading>
+      <Text as="p" size="small" tone="muted">{m.calendar_availability_hint()}</Text>
     </div>
-    <a
+    <Button
       href={clearHref}
-      class="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+      variant="ghost"
+      size="icon"
+      class="shrink-0 text-muted-foreground"
       aria-label={m.calendar_availability_clear()}
       title={m.calendar_availability_clear()}
-      data-testid="availability-clear"><X class="size-4" aria-hidden="true" /></a
+      data-testid="availability-clear"><X aria-hidden="true" /></Button
     >
   </div>
   {#each people as person (person.memberId)}
     <article class="rounded-md border border-border p-2" data-testid="availability-person" aria-label={person.name}>
-      <h3 class="mb-1 text-sm font-medium">{person.name}</h3>
+      <Heading level={3} class="mb-1">{person.name}</Heading>
       <ul class="grid gap-1">
         {#each days as day (day)}
           {@const items = dayItems(person.blocks, day, timeZone)}

@@ -400,7 +400,7 @@
         >
           <div class="flex items-center gap-2">
             <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--tone-yellow) text-black" aria-hidden="true"
-              ><Sparkles class="size-3.5" /></span
+              ><Sparkles class="size-3" /></span
             >
             <Label for="event-describe" class="text-sm font-semibold">{m.calendar_describe_label()}</Label>
           </div>
@@ -408,7 +408,7 @@
           <!-- The AI edge (owner 2026-12-20, core .ai-edge): the AI fills this in, so it wears the
                Ask field's yellow ring — a yellow mark, the field, Fill in inside the pill. -->
           <div class="ai-edge flex min-h-11 items-center gap-2 rounded-full py-1 pr-1.5 pl-1.5" data-testid="event-describe-field">
-            <span class="grid size-8 shrink-0 place-items-center rounded-full bg-(--tone-yellow) text-[#111]" aria-hidden="true">
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-(--tone-yellow) text-[#111]" aria-hidden="true">
               <Sparkles class="size-4" strokeWidth={1.75} />
             </span>
             <Input
@@ -417,7 +417,7 @@
               maxlength={300}
               placeholder={m.calendar_describe_placeholder()}
               containerClass="min-w-0 flex-1"
-              class="h-9 border-0 bg-transparent px-1 text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent"
+              class="h-9 border-0 bg-transparent px-1 type-body shadow-none focus-visible:ring-0 dark:bg-transparent"
               bind:value={description}
             />
             <Button type="submit" disabled={describing || description.trim() === ''}

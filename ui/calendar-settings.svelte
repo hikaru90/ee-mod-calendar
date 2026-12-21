@@ -8,7 +8,7 @@
   import LayoutGrid from '@lucide/svelte/icons/layout-grid'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import X from '@lucide/svelte/icons/x'
-  import { enhance, Button, ErrorNotice, Dialog } from 'eigen-sdk/official/ui'
+  import { enhance, Button, ErrorNotice, Dialog, Heading } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import DefaultVisibilitySetting from './default-visibility-setting.svelte'
   import ReminderSetting from './reminder-setting.svelte'
@@ -101,7 +101,7 @@
       </nav>
 
       <div class="min-h-80 overflow-y-auto p-5 sm:p-6">
-        <h2 class="text-base font-semibold">{current.label}</h2>
+        <Heading level={2}>{current.label}</Heading>
         {#if current.id === 'view'}
           <p class="mb-2 text-xs text-muted-foreground">{m.calendar_settings_view_hint()}</p>
           <div class="divide-y divide-border">

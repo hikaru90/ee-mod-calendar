@@ -15,7 +15,6 @@
 </script>
 
 <PillTabs
-  size="sm"
   role="group"
   name="week"
   label={m.calendar_week_days_nav()}
