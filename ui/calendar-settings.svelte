@@ -83,7 +83,9 @@
         class="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-2 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3"
         aria-label={m.calendar_settings_title()}
       >
-        <Dialog.Title class="sr-only px-2 pt-1 pb-2 text-sm font-semibold sm:not-sr-only">{m.calendar_settings_title()}</Dialog.Title>
+        <!-- Lines up with the nav buttons' icons (px-3.5 + 1px border) and, with the nav's p-3, sits on the
+             same 24px line as the section heading in the p-6 pane. -->
+        <Dialog.Title class="sr-only px-[15px] pt-3 pb-2 text-sm leading-6 font-semibold sm:not-sr-only">{m.calendar_settings_title()}</Dialog.Title>
         {#each SECTIONS as s (s.id)}
           <Button
             variant={current.id === s.id ? 'secondary' : 'ghost'}
