@@ -12,7 +12,7 @@ export type CalendarErrorParam = string | number | { label: CalendarLabelKey }
  */
 export class CalendarError extends Error {
   constructor(
-    readonly code: 'invalid' | 'not_found' | 'forbidden' | 'upstream' | 'not_configured' | 'unavailable',
+    readonly code: 'invalid' | 'not_found' | 'forbidden' | 'upstream' | 'not_configured' | 'unavailable' | 'revoked',
     readonly key: CalendarErrorKey,
     readonly params?: Record<string, CalendarErrorParam>,
     options?: { cause?: unknown },
@@ -50,4 +50,6 @@ export const ERROR_STATUS: Record<CalendarError['code'], number> = {
   not_configured: 503,
   /** The host OAuth service could not finish a sign-in because the module is switched off (S5). */
   unavailable: 503,
+  /** The provider withdrew the calendar grant (core-api 1.13.0): connecting again fixes it, like the host's 409. */
+  revoked: 409,
 }

@@ -1,6 +1,6 @@
 {
   "id": "calendar",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "coreApi": "^1.12.0",
   "mounts": [
     {
