@@ -17,8 +17,8 @@
    * and its hairline, so the mark lands 24px from the pane edge either way.
    *
    * `part` (the area's module id) shows the part's mark — its icon on its website colour;
-   * `muted` greys it (a switched-off module). The `info` "?" and the status pill follow
-   * the title; `actions` sit at the row's right end. On a narrow pane the actions wrap
+   * `muted` greys it (a switched-off module). The `info` "?" follows the title, then the
+   * status pill while the part is off (never for "on"); `actions` sit at the row's right end. On a narrow pane the actions wrap
    * under the title instead of being clipped.
    */
   let {
@@ -66,7 +66,8 @@
     {/if}
     <Heading level={1}><span class="truncate">{title}</span></Heading>
     {#if info}<InfoPopover label={infoLabel ?? m.nav_page_about({ title })} testid={infoTestId} children={info} />{/if}
-    {#if status}<StatusPill label={status.label} on={status.on} />{/if}
+    <!-- Only when something is off: a page you can open is on (owner 2026-12-22). -->
+    {#if status && !status.on}<StatusPill label={status.label} on={status.on} />{/if}
   </div>
   {#if actions}
     <!-- No ml-auto (owner 2026-12-22, phones): on one line the row's justify-between puts the actions right; wrapped
