@@ -10,11 +10,12 @@
    * (calendar.set_week_view). It is the one sliding segmented control (core PillTabs,
    * submit items): the current choice is the white pill that slides.
    */
-  let { week }: { week: WeekView } = $props()
+  let { week, fill = false }: { week: WeekView; /** Full width (in the filter popover). */ fill?: boolean } = $props()
   const LABELS: Record<WeekView, () => string> = { work: m.calendar_work_week, full: m.calendar_full_week }
 </script>
 
 <PillTabs
+  {fill}
   role="group"
   name="week"
   label={m.calendar_week_days_nav()}

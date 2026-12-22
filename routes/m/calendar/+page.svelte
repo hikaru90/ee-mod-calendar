@@ -13,6 +13,7 @@
   import { editDraft, newDraft, proposalDraft } from '../../../form'
   import AvailabilityPanel from '../../../ui/availability-panel.svelte'
   import AvailabilityPicker from '../../../ui/availability-picker.svelte'
+  import CalendarFilter from '../../../ui/calendar-filter.svelte'
   import CalendarSettings from '../../../ui/calendar-settings.svelte'
   import CalendarViews from '../../../ui/calendar-views.svelte'
   import EventDialog from '../../../ui/event-dialog.svelte'
@@ -31,8 +32,9 @@
    * colleagues' availability; appointments found in your mail (K7) to accept,
    * edit or dismiss (?proposal=<id> opens one in the dialog).
    * Owner 2026-12-19 ("clean, like Google Calendar"): one toolbar (today and paging left; availability,
-   * the week's days and the view right), the calendar full width, the settings behind the gear
-   * (calendar-settings: view, new events, company, connected calendars). Beside the calendar only
+   * the week's days and the view right — behind one Filter button where there is no room, owner 2026-12-22), the
+   * calendar full width, the settings behind the gear (calendar-settings: view, new events, booking pages, company,
+   * connected calendars). Beside the calendar only
    * the availability of the colleagues picked, while someone is picked.
    */
   type PageProps = ModulePageProps<typeof load, typeof actions>
@@ -80,7 +82,7 @@
   }
 
   let settingsOpen = $state(false)
-  let settingsSection = $state<'view' | 'events' | 'company' | 'connected'>('view')
+  let settingsSection = $state<'view' | 'events' | 'booking' | 'company' | 'connected'>('view')
   function openSettings() {
     settingsSection = 'view'
     settingsOpen = true
@@ -143,6 +145,8 @@
   const keep = () =>
     async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
       update({ reset: false })
+  /** Work week | full week: only where the week view leaves days out. */
+  const weekChoice = $derived(data.view === 'week' && data.workDays.length < 7 ? data.week : null)
   /** The calendar's address for the view and day shown, nobody picked for availability. */
   const withoutAvailability = $derived(`${base}?view=${data.view}&date=${data.date}`)
   const previousLabel: Record<View, () => string> = {
@@ -161,13 +165,9 @@
 
 <PageFrame testid="calendar-area">
   <PageHeader title={m.calendar_title()} part="calendar">
-    {#snippet info()}
-      <p>
-        {m.calendar_page_info()}
-      </p>
-    {/snippet}
     {#snippet actions()}
-      <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages">{m.calendar_booking_pages()}</Button>
+      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">{m.calendar_new_event()}</Button>
+      <!-- Last, so the gear is the title row's top right corner (owner 2026-12-22). Booking pages live inside it. -->
       <Button
         variant="outline"
         size="icon"
@@ -176,47 +176,56 @@
         onclick={openSettings}
         data-testid="calendar-settings-open"><Settings aria-hidden="true" /></Button
       >
-      <Button onclick={() => oncreate(data.date, null)} data-testid="calendar-new">{m.calendar_new_event()}</Button>
     {/snippet}
   </PageHeader>
 
-  <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex min-w-0 items-center gap-2">
-      <Button href={href(data.view, data.today)} variant="outline">{m.calendar_page_today()}</Button>
-      <ButtonGroup.Root>
-        <Button
-          href={href(data.view, shiftDate(data.view, data.date, -1))}
-          variant="outline"
-          size="icon-xs"
-          aria-label={previousLabel[data.view]()}><ChevronLeft aria-hidden="true" /></Button
+  <!-- One toolbar. Phones: the dates on their own line, then today, paging and the one Filter button; from @lg one
+       line; from @4xl there is room for the filter's controls side by side instead of the button. -->
+  <div class="flex flex-wrap items-center gap-2 @4xl:mt-5" data-testid="calendar-toolbar">
+    <Button href={href(data.view, data.today)} variant="outline">{m.calendar_page_today()}</Button>
+    <ButtonGroup.Root>
+      <Button
+        href={href(data.view, shiftDate(data.view, data.date, -1))}
+        variant="outline"
+        size="icon"
+        aria-label={previousLabel[data.view]()}><ChevronLeft aria-hidden="true" /></Button
+      >
+      <Button
+        href={href(data.view, shiftDate(data.view, data.date, 1))}
+        variant="outline"
+        size="icon"
+        aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
+      >
+    </ButtonGroup.Root>
+    <Heading level={2} class="order-first basis-full @lg:order-none @lg:basis-auto" data-testid="calendar-heading">
+      <span class="truncate">{data.heading}</span>
+      {#if data.view !== 'month'}
+        <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
+        <Badge variant="muted" class="shrink-0 tabular-nums" data-testid="calendar-week-number"
+          >{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</Badge
         >
-        <Button
-          href={href(data.view, shiftDate(data.view, data.date, 1))}
-          variant="outline"
-          size="icon-xs"
-          aria-label={nextLabel[data.view]()}><ChevronRight aria-hidden="true" /></Button
-        >
-      </ButtonGroup.Root>
-      <Heading level={2} data-testid="calendar-heading">
-        <span class="truncate">{data.heading}</span>
-        {#if data.view !== 'month'}
-          <!-- Wish e0a8b4c8: the ISO week always shows in the day and week views ("KW 49" / "Week 49"). -->
-          <Badge variant="muted" class="shrink-0 tabular-nums" data-testid="calendar-week-number"
-            >{m.calendar_week_label({ week: isoWeek(data.days[0]) })}</Badge
-          >
-        {/if}
-      </Heading>
+      {/if}
+    </Heading>
+    <div class="ml-auto flex items-center @4xl:hidden">
+      <CalendarFilter
+        view={data.view}
+        hrefOf={(v) => href(v, data.date)}
+        week={weekChoice}
+        members={data.members}
+        selected={data.availability.selected}
+        hidden={{ view: data.view, date: data.date }}
+      />
     </div>
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="ml-auto hidden items-center gap-2 @4xl:flex">
       <AvailabilityPicker
         members={data.members}
         selected={data.availability.selected}
         hidden={{ view: data.view, date: data.date }}
       />
-      {#if data.view === 'week' && data.workDays.length < 7}
+      {#if weekChoice}
         <!-- Wishes 50af80bb / 7f900620: the weekend one obvious click away, beside the view switch. -->
         <form method="POST" action="?/weekView" use:enhance={keep}>
-          <WeekViewToggle week={data.week} />
+          <WeekViewToggle week={weekChoice} />
         </form>
       {/if}
       <!-- The one sliding segmented control (core PillTabs): the current view is the white pill that slides. -->

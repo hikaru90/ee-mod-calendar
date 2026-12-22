@@ -4,11 +4,12 @@
   import type { Weekday } from '../recurrence'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import Building2 from '@lucide/svelte/icons/building-2'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
   import CalendarPlus from '@lucide/svelte/icons/calendar-plus'
   import LayoutGrid from '@lucide/svelte/icons/layout-grid'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import X from '@lucide/svelte/icons/x'
-  import { enhance, Button, ErrorNotice, Dialog, Heading } from 'eigen-sdk/official/ui'
+  import { enhance, resolve, Button, ErrorNotice, Dialog, Heading } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import DefaultVisibilitySetting from './default-visibility-setting.svelte'
   import ReminderSetting from './reminder-setting.svelte'
@@ -22,11 +23,12 @@
    * into categories", Google Calendar's way), instead of a side panel that is always open:
    *  - View — how your calendar looks (colleagues' events, week numbers);
    *  - New events — what each new event starts with (what colleagues see, the reminder);
+   *  - Booking pages — what they are and the way to them (/m/calendar/booking; owner 2026-12-22: not in the top bar);
    *  - Company — the work days (owners and admins only);
    *  - Connected calendars — Google / Microsoft sync.
    * Every change saves at once (its own form and registry tool, as before); errors show where they happened.
    */
-  type Section = 'view' | 'events' | 'company' | 'connected'
+  type Section = 'view' | 'events' | 'booking' | 'company' | 'connected'
 
   let {
     open = $bindable(false),
@@ -63,6 +65,7 @@
     [
       { id: 'view' as const, label: m.calendar_settings_view(), icon: LayoutGrid },
       { id: 'events' as const, label: m.calendar_settings_events(), icon: CalendarPlus },
+      { id: 'booking' as const, label: m.calendar_booking_pages(), icon: CalendarClock },
       ...(canSetWorkDays ? [{ id: 'company' as const, label: m.calendar_settings_company(), icon: Building2 }] : []),
       { id: 'connected' as const, label: m.calendar_settings_connected(), icon: RefreshCw },
     ],
@@ -80,7 +83,7 @@
   >
     <div class="grid max-h-[88dvh] sm:grid-cols-[13rem_minmax(0,1fr)]">
       <nav
-        class="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-2 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3"
+        class="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-2 pr-13 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3 sm:pr-3"
         aria-label={m.calendar_settings_title()}
       >
         <!-- Lines up with the nav buttons' icons (px-3.5 + 1px border) and, with the nav's p-3, sits on the
@@ -120,6 +123,11 @@
             <DefaultVisibilitySetting visibility={defaultVisibility} error={errors.preferences} />
             <ReminderSetting minutes={reminderMinutes} error={errors.reminder} />
           </div>
+        {:else if current.id === 'booking'}
+          <p class="mb-4 text-xs text-muted-foreground">{m.calendar_booking_intro()}</p>
+          <Button variant="outline" href={resolve('/m/calendar/booking')} data-testid="calendar-booking-pages"
+            >{m.calendar_booking_open()}</Button
+          >
         {:else if current.id === 'company'}
           <p class="mb-2 text-xs text-muted-foreground">{m.calendar_settings_company_hint()}</p>
           <WorkDaysSetting days={workDays} error={errors.workDays} />
