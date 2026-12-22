@@ -82,8 +82,9 @@
     data-testid="calendar-settings"
   >
     <div class="grid max-h-[88dvh] sm:grid-cols-[13rem_minmax(0,1fr)]">
+      <!-- On a phone the sections scroll sideways up to the close button, never under it (the pane carries the line under both). -->
       <nav
-        class="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-2 pr-13 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3 sm:pr-3"
+        class="mr-12 flex gap-1 overflow-x-auto p-2 sm:mr-0 sm:flex-col sm:overflow-visible sm:border-r sm:border-border sm:bg-muted/40 sm:p-3"
         aria-label={m.calendar_settings_title()}
       >
         <!-- Lines up with the nav buttons' icons (px-3.5 + 1px border) and, with the nav's p-3, sits on the
@@ -103,7 +104,7 @@
         {/each}
       </nav>
 
-      <div class="min-h-80 overflow-y-auto p-5 sm:p-6">
+      <div class="min-h-80 overflow-y-auto border-t border-border p-5 sm:border-t-0 sm:p-6">
         <Heading level={2}>{current.label}</Heading>
         {#if current.id === 'view'}
           <p class="mb-2 text-xs text-muted-foreground">{m.calendar_settings_view_hint()}</p>
@@ -138,7 +139,7 @@
     </div>
     <!-- Last in the dialog: opening it focuses the first field, not the close button. -->
     <Dialog.Close
-      class="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+      class="absolute top-2 right-2 z-10 sm:top-3 sm:right-3 flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
       aria-label={m.calendar_close()}><X class="size-4" aria-hidden="true" /></Dialog.Close
     >
   </Dialog.Content>
