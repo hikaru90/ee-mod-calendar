@@ -61,7 +61,7 @@ export type CalendarToolDeps = {
   bookingDeps?: () => Promise<BookingDeps>
   /** Google / Microsoft sync (K5/K6). */
   syncDeps?: () => Promise<ConnectionsDeps>
-  /** Jev, for calendar.event_parse (live: decide / decideMany). */
+  /** Clef, for calendar.event_parse (live: decide / decideMany). */
   eventDecide?: EventDecide
   /** The contacts the caller may see, with an address (live: Contacts' `contacts.list` as the caller; none when it is off). */
   contacts?: (ctx: ToolContext) => Promise<Array<{ name: string; email: string }>>

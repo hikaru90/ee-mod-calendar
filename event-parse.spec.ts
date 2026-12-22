@@ -9,8 +9,8 @@ const ZONE = 'Europe/Berlin'
 type Answer = (kind: string, input: Record<string, unknown>) => string
 const pick = (choice: string): EventPick => ({ choice, distribution: { [choice]: 0.9 } })
 
-/** A fake Jev: answers each question by kind and input, records every call. */
-function fakeJev(answer: Answer) {
+/** A fake Clef: answers each question by kind and input, records every call. */
+function fakeClef(answer: Answer) {
   const calls: Array<{ kind: string; size: number; who: string }> = []
   const decide: EventDecide = {
     async one(kind: AnyDecisionKind, input, who) {
@@ -38,9 +38,9 @@ const defaults: Record<string, string> = {
 }
 
 function deps(answer: Answer, extra: Partial<EventParseDeps> = {}) {
-  const jev = fakeJev((kind, input) => answer(kind, input) ?? defaults[kind]!)
+  const clef = fakeClef((kind, input) => answer(kind, input) ?? defaults[kind]!)
   const d: EventParseDeps = {
-    decide: jev.decide,
+    decide: clef.decide,
     members: async () => [
       { id: 'u-ana', name: 'Ana Adler' },
       { id: 'u-bo', name: 'Bo Berg' },
@@ -49,11 +49,11 @@ function deps(answer: Answer, extra: Partial<EventParseDeps> = {}) {
     now: () => NOW,
     ...extra,
   }
-  return { d, calls: jev.calls }
+  return { d, calls: clef.calls }
 }
 
 describe('parseEventText', () => {
-  it('fills day, times, title and guest from Jev’s answers ("next Tuesday from 2 to 3 lunch with Ana")', async () => {
+  it('fills day, times, title and guest from Clef’s answers ("next Tuesday from 2 to 3 lunch with Ana")', async () => {
     const { d, calls } = deps((kind, i) => {
       if (kind === 'calendar.event_day') return i.day === '2026-12-08' ? 'meant' : 'not_meant'
       if (kind === 'calendar.event_start_hour') return 'h14'
@@ -84,7 +84,7 @@ describe('parseEventText', () => {
   })
 
   it('takes the most confident day and title among several yeses', async () => {
-    const jev: EventDecide = {
+    const clef: EventDecide = {
       one: async (kind) => pick(defaults[kind.id]!),
       many: async (kind, inputs) =>
         inputs.map((raw) => {
@@ -94,7 +94,7 @@ describe('parseEventText', () => {
           return pick(defaults[kind.id]!)
         }),
     }
-    const out = await parseEventText({ ...deps(() => undefined as unknown as string).d, decide: jev }, 'u-me', { text: 'the dentist on Saturday', timeZone: ZONE })
+    const out = await parseEventText({ ...deps(() => undefined as unknown as string).d, decide: clef }, 'u-me', { text: 'the dentist on Saturday', timeZone: ZONE })
     expect(out.day).toBe('2026-12-12')
     expect(out.title).toBe('dentist')
   })

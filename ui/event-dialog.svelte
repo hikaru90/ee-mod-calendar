@@ -127,7 +127,7 @@
     flushSync()
   }
 
-  /** "Describe the event" (wish baf740d2): what the person said or typed, Jev's fill-in, its failure. */
+  /** "Describe the event" (wish baf740d2): what the person said or typed, Clef's fill-in, its failure. */
   let description = $state('')
   let describing = $state(false)
   let describeError = $state<{ error: string; agent: AgentReport | null } | null>(null)

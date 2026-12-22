@@ -24,7 +24,7 @@ import type { Visibility } from './types'
 
 /**
  * Describe an event (wish baf740d2): what a person said or typed → the event dialog's fields.
- * Jev decides every field (decision-kinds.ts); this file only lays out each closed set from
+ * Clef decides every field (decision-kinds.ts); this file only lays out each closed set from
  * structure — the next days of the calendar, the hours and quarters, the people the person may
  * invite, the contiguous word spans of the text (split on whitespace) — and assembles the
  * answers. No model writes text and no rule reads meaning.
@@ -43,18 +43,18 @@ export const EVENT_PARSE_LIMITS = {
   spanWords: 6,
   /** Days from today the day is picked from (today included). */
   days: 60,
-  /** Questions per Jev call for the batches. */
+  /** Questions per Clef call for the batches. */
   perCall: 60,
 } as const
 
-/** Jev's answer to one question: its choice and its distribution over the closed set. */
+/** Clef's answer to one question: its choice and its distribution over the closed set. */
 /** One of calendar's decision kinds (decision-kinds.ts), whatever its input and choices. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyDecisionKind = DecisionKindSpecFull<any, string>
 
 export type EventPick = { choice: string; distribution: Record<string, number> }
 
-/** Asks Jev (live: decide / decideMany, enforced, billed to `requestedBy`). */
+/** Asks Clef (live: decide / decideMany, enforced, billed to `requestedBy`). */
 export type EventDecide = {
   one(kind: AnyDecisionKind, input: EventTextInput, requestedBy: string): Promise<EventPick>
   many(kind: AnyDecisionKind, inputs: readonly EventTextInput[], requestedBy: string): Promise<EventPick[]>
@@ -71,7 +71,7 @@ export type EventParseDeps = {
 
 export type ParsedRepeat = { freq: 'none' | Freq; interval: number; days: Weekday[] }
 
-/** The dialog's fields as Jev filled them; null = not said (the dialog keeps what it has). */
+/** The dialog's fields as Clef filled them; null = not said (the dialog keeps what it has). */
 export type ParsedEvent = {
   title: string | null
   location: string | null
@@ -134,7 +134,7 @@ async function askMany(decide: EventDecide, kind: AnyDecisionKind, inputs: reado
   return (await Promise.all(chunks(inputs).map((c) => decide.many(kind, c, who)))).flat()
 }
 
-/** The candidate Jev chose `choice` for with the most confidence, or null. */
+/** The candidate Clef chose `choice` for with the most confidence, or null. */
 function best<T>(candidates: readonly T[], picks: readonly EventPick[], choice: string): T | null {
   let top: { at: number; p: number } | null = null
   picks.forEach((pick, at) => {
@@ -249,7 +249,7 @@ export async function parseEventText(
   }
 }
 
-/** Live: Jev through the SDK's decisions (pick / pickMany: enforced, no current judge); an unanswered question fails loud. */
+/** Live: Clef through the SDK's decisions (pick / pickMany: enforced, no current judge); an unanswered question fails loud. */
 export const liveEventDecide: EventDecide = {
   async one(kind, input, requestedBy) {
     return picked(kind.id, await decisionsOf(calendarContext()).pick(kind, input, { requestedBy, subjectUserId: requestedBy }))

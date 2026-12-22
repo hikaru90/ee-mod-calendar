@@ -5,9 +5,9 @@ import type { DecisionKindSpecFull } from 'eigen-sdk/official'
  * event": the person says or types "next Tuesday from two to three, meeting with Ana" and the
  * event dialog fills in. Every field of an event is a closed set once its candidates are laid
  * out structurally (the next days of the calendar, the hours and quarters of a day, the repeat
- * choices, the people the person may invite, the word spans of what they said), so Jev decides
+ * choices, the people the person may invite, the word spans of what they said), so Clef decides
  * every one of them — never the chat model, never a keyword rule (owner decision, 2026-12-04).
- * event-parse.ts lays out the candidates and turns Jev's answers into the dialog's fields.
+ * event-parse.ts lays out the candidates and turns Clef's answers into the dialog's fields.
  *
  * Plain specs (calendar is on the SDK): the core's catalog (modules/decision-kinds.ts) makes them kinds,
  * checking `task` against its AI-usage tasks; the module asks through `decisionsOf(ctx)` (event-parse.ts).
