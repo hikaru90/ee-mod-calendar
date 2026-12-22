@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BookingDto, BookingPageDto } from '../booking'
-  import { enhance, ErrorNotice, Button, Badge, Heading } from 'eigen-sdk/official/ui'
+  import { Checkbox, Input, enhance, ErrorNotice, Button, Badge, Heading } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
   import { weekdayRows } from '../booking-form'
@@ -47,7 +47,6 @@
       await update({ reset: false })
       if (result.type === 'success') open = null
     }
-  const input = 'border-input bg-background h-8 rounded-md border px-2 text-sm'
 </script>
 
 {#snippet pageForm(p: BookingPageDto | null)}
@@ -59,39 +58,39 @@
     data-testid="booking-page-form"
   >
     {#if p}<input type="hidden" name="id" value={p.id} />{/if}
-    <label class="grid gap-1 text-sm">
-      {m.calendar_label_title()}
-      <input class={input} name="title" required maxlength="300" value={p?.title ?? m.calendar_booking_default_title()} />
-    </label>
+    <div class="grid gap-1 text-sm">
+      <label for="booking-title-{p?.id ?? 'new'}">{m.calendar_label_title()}</label>
+      <Input id="booking-title-{p?.id ?? 'new'}" name="title" required maxlength={300} value={p?.title ?? m.calendar_booking_default_title()} />
+    </div>
     <div class="flex flex-wrap gap-3">
       <label class="grid gap-1 text-sm">
         {m.calendar_booking_slot_length()}
-        <input class="{input} w-28" type="number" name="durationMinutes" min="10" max="240" required value={p?.durationMinutes ?? 30} />
+        <Input class="w-28" type="number" name="durationMinutes" min="10" max="240" required value={p?.durationMinutes ?? 30} />
       </label>
       <label class="grid gap-1 text-sm">
         {m.calendar_booking_days_ahead()}
-        <input class="{input} w-24" type="number" name="horizonDays" min="1" max="60" value={p?.horizonDays ?? 14} />
+        <Input class="w-24" type="number" name="horizonDays" min="1" max="60" value={p?.horizonDays ?? 14} />
       </label>
       <label class="grid gap-1 text-sm">
         {m.calendar_booking_notice()}
-        <input class="{input} w-28" type="number" name="noticeMinutes" min="0" max="10080" value={p?.noticeMinutes ?? 120} />
+        <Input class="w-28" type="number" name="noticeMinutes" min="0" max="10080" value={p?.noticeMinutes ?? 120} />
       </label>
       <label class="grid gap-1 text-sm">
         {m.calendar_label_time_zone()}
-        <input class="{input} w-48" name="timeZone" required value={p?.timeZone ?? timeZone} />
+        <Input class="w-48" dictation={false} name="timeZone" required value={p?.timeZone ?? timeZone} />
       </label>
     </div>
     <fieldset class="grid gap-1.5">
       <legend class="mb-1 text-sm font-medium">{m.calendar_booking_bookable_times()}</legend>
       {#each weekdayRows(p ? p.windows : null) as row, i (i)}
         <div class="flex flex-wrap items-center gap-2 text-sm">
-          <label class="flex w-32 items-center gap-2">
-            <input type="checkbox" name="w{i}on" checked={row.on} />
+          <label class="flex w-full items-center gap-2 sm:w-32">
+            <Checkbox name="w{i}on" checked={row.on} />
             {WEEKDAY_NAMES[i]!()}
           </label>
-          <input class={input} type="time" name="w{i}start" value={row.start} aria-label={m.calendar_booking_from({ weekday: WEEKDAY_NAMES[i]!() })} />
+          <Input class="w-auto" type="time" name="w{i}start" value={row.start} aria-label={m.calendar_booking_from({ weekday: WEEKDAY_NAMES[i]!() })} />
           <span class="text-muted-foreground">–</span>
-          <input class={input} type="time" name="w{i}end" value={row.end} aria-label={m.calendar_booking_to({ weekday: WEEKDAY_NAMES[i]!() })} />
+          <Input class="w-auto" type="time" name="w{i}end" value={row.end} aria-label={m.calendar_booking_to({ weekday: WEEKDAY_NAMES[i]!() })} />
         </div>
       {/each}
     </fieldset>

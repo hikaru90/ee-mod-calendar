@@ -16,10 +16,13 @@ describe('public-booking.svelte (/book/<slug>)', () => {
     render(PublicBooking, { view })
     await expect.element(page.getByRole('heading', { name: 'Intro call' })).toBeVisible()
     await expect.element(page.getByText(/With Ana Lind · 30 minutes/)).toBeVisible()
-    expect(document.querySelectorAll('input[name="start"]')).toHaveLength(3)
+    expect(page.getByRole('radio').elements()).toHaveLength(3)
+    const start = document.querySelector<HTMLInputElement>('input[name="start"]')!
+    expect(start.checkValidity()).toBe(false) // no slot picked: the browser refuses to send
     await page.getByText('10:30').click()
     await page.getByLabelText('Your name').fill('Mara')
     await page.getByLabelText('Your email').fill('mara@client.example')
+    expect(start.checkValidity()).toBe(true)
     const form = document.querySelector<HTMLFormElement>('form')!
     expect(form.getAttribute('action')).toBe('?/book')
     const data = new FormData(form)

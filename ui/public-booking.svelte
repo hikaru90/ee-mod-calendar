@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PublicBookingView } from '../booking'
-  import { enhance, ErrorNotice, Button, Heading } from 'eigen-sdk/official/ui'
+  import { Input, RadioGroup, enhance, ErrorNotice, Button, Heading } from 'eigen-sdk/official/ui'
   import type { ShownError } from 'eigen-sdk/official/ui'
   import { m } from '../m'
 
@@ -86,29 +86,31 @@
           }
         }}
       >
-        <fieldset class="flex flex-col gap-4">
+        <fieldset class="relative">
           <legend class="mb-2 font-medium">{m.calendar_public_pick()}</legend>
-          {#each days as day (day.label)}
-            <div class="flex flex-col gap-2">
-              <span class="text-sm font-medium">{day.label}</span>
-              <div class="flex flex-wrap gap-2">
-                {#each day.slots as slot (slot)}
-                  <label class="cursor-pointer rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10">
-                    <input class="sr-only" type="radio" name="start" value={slot} required />
-                    {timeLabel(slot, data.view.timeZone)}
-                  </label>
-                {/each}
+          <RadioGroup.Root name="start" required class="flex flex-col gap-4" aria-label={m.calendar_public_pick()}>
+            {#each days as day (day.label)}
+              <div class="flex flex-col gap-2">
+                <span class="text-sm font-medium">{day.label}</span>
+                <div class="flex flex-wrap gap-2">
+                  {#each day.slots as slot (slot)}
+                    <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10">
+                      <RadioGroup.Item value={slot} />
+                      {timeLabel(slot, data.view.timeZone)}
+                    </label>
+                  {/each}
+                </div>
               </div>
-            </div>
-          {/each}
+            {/each}
+          </RadioGroup.Root>
         </fieldset>
         <label class="flex flex-col gap-1 text-sm">
           {m.calendar_public_name()}
-          <input class="rounded-md border px-3 py-2" name="name" autocomplete="name" required maxlength="200" />
+          <Input dictation={false} name="name" autocomplete="name" required maxlength={200} />
         </label>
         <label class="flex flex-col gap-1 text-sm">
           {m.calendar_public_email()}
-          <input class="rounded-md border px-3 py-2" name="email" type="email" autocomplete="email" required maxlength="320" />
+          <Input name="email" type="email" autocomplete="email" required maxlength={320} />
         </label>
         <Button type="submit" disabled={busy}>{busy ? m.calendar_public_booking() : m.calendar_public_book()}</Button>
       </form>
