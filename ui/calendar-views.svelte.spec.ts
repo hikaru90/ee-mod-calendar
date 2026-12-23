@@ -268,6 +268,17 @@ describe('calendar-views.svelte: resizable days in the week', () => {
     localStorage.removeItem(KEY)
   })
 
+  it.each(['day', 'week'] as const)('%s: never scrolls inside itself — the page is the only scroller (owner 2026-12-23)', async (view) => {
+    await page.viewport(390, 844)
+    render(CalendarViews, props(view, [planning]))
+    await expect.element(page.getByTestId(`calendar-${view}`)).toBeVisible()
+    const root = page.getByTestId('calendar-views').element()
+    const scrollers = [root, ...root.querySelectorAll('*')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY))
+    expect(scrollers).toEqual([])
+    // All 24 hours stand in the page's own flow.
+    expect(root.getBoundingClientRect().height).toBeGreaterThanOrEqual(24 * 48)
+  })
+
   it('ended events are greyed out, the ones still to come (or running) are strong dark tiles', async () => {
     // Midday in Berlin, so all three stay on one day whatever the clock says when the gate runs
     // (late in the evening "Running" crossed midnight and showed twice). Date only; timers stay real.

@@ -64,7 +64,6 @@
   const MONTH_CHIPS = 3
   /** Days side by side in a week on a phone (below 640 px). */
   const PHONE_DAYS = 3
-  let scroller = $state<HTMLDivElement | null>(null)
   /** Now, for past vs upcoming; moves on each minute while the calendar is open. */
   let now = $state(Date.now())
   onMount(() => {
@@ -95,11 +94,6 @@
       } catch {
         // Storage blocked (private window): equal widths this visit.
       }
-    }
-    // Day and week open at 07:00 (or the first event, when earlier).
-    if (view !== 'month' && scroller) {
-      const tops = days.flatMap((d) => placeTimed(dayItems(occurrences, d, timeZone).timed, d, timeZone).map((p) => p.top))
-      scroller.scrollTop = (Math.min(7 * 60, ...tops) / 60) * HOUR_PX
     }
     if (view !== 'week') return
     const phone = window.matchMedia('(max-width: 639px)')
@@ -227,7 +221,7 @@
           {/each}
         </ul>
       {/if}
-      <div bind:this={scroller} class="relative max-h-[70dvh] overflow-y-auto rounded-md border border-border">
+      <div class="relative overflow-clip rounded-md border border-border">
         <div class="relative" style="height: {24 * HOUR_PX}px">
           {#each hours as h, i (h)}
             <button
@@ -260,8 +254,9 @@
     {@const columns = `display: grid; grid-template-columns: 3rem ${shownWidths.map((w) => `minmax(0, ${w}fr)`).join(' ')}`}
     {@const allDay = shown.map((day) => dayItems(occurrences, day, timeZone).allDay)}
     <section aria-label={m.calendar_views_week()} data-testid="calendar-week" data-days={shown.length}>
-      <div bind:this={scroller} class="relative max-h-[70dvh] overflow-y-auto rounded-md border border-border">
-        <!-- The days' heads and their all-day events stay on top while the hours scroll. -->
+      <div class="relative overflow-clip rounded-md border border-border">
+        <!-- The page is the only scroller (owner 2026-12-23): the days' heads and their all-day events stay at the pane's top
+             while it scrolls. The box around them clips (overflow-clip); hidden or auto would hold the heads back. -->
         <div class="sticky top-0 z-10 border-b border-border bg-background">
           <div style={columns} bind:clientWidth={headWidth}>
             <div class="flex items-center justify-center">
