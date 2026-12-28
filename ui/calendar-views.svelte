@@ -7,31 +7,35 @@
   import { m } from '../m'
   import { localOf, weekdayOf } from '../time'
   import { equalWidths, fitWidths, isEqualWidths, KEY_STEP, minPercent, parseWidths, setWidth } from './column-widths'
-  import { dayItems, isOver, isoWeek, longDay, MONTH_NAMES, placeTimed, stepWeek, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, weekPages, weekStart, type View } from './layout'
+  import { dayItems, isOver, isoWeek, longDay, MONTH_NAMES, minuteOn, placeTimed, WEEKDAY_MIN, WEEKDAY_NAMES, WEEKDAY_SHORT, type View } from './layout'
 
   /**
    * The calendar itself, phone-first (375 px): a day as an hour grid, a week
    * as the classic time grid — its days side by side, hours down, all-day
-   * events on top (Contribute a02c5126; on a phone three days at a time,
-   * paged) — a month as six weeks of days with the first events of each.
+   * events on top (Contribute a02c5126) — a month as six weeks of days with the first events of each.
    * Everything in the viewer's time zone. Tapping an event opens it
    * (`onopen`); tapping an empty hour or "+" starts a new one (`oncreate`).
    * On touch screens a swipe left / right moves to the next / previous
-   * period (`onshift`); in a paged week it first pages through the week's days.
+   * period (`onshift`).
+   * Wish 69364dbe: a narrow week (a phone, or a pane that small) shows every
+   * one of its days too, as narrow columns: the weekday above the date, events
+   * as compact blocks whose title wraps. Widths by container query, so the
+   * page never pans sideways.
    * Contribute 9ae58a4e: with `weekNumbers` a month starts each week with its
    * ISO week; a whole week's days can be made wider or narrower by dragging
    * (or arrow-keying) the edges between their heads — remembered in this
-   * browser under `columnsKey`; never on a phone's paged week.
+   * browser under `columnsKey`; never in a narrow week.
    * Wish (upcoming in black, the past greyed out): the person's events still to come — or running —
    * are strong dark tiles (the foreground colour, inverted in dark mode); ended ones are muted,
    * still readable and still open. Past or not is the occurrence's end against now (`now`, kept
    * current each minute).
+   * Wish 7ddbc30d: a thin line in the app's one accent marks now on today, in day and week. It
+   * takes no clicks and moves with the same clock; the day marked today follows it past midnight.
    */
   let {
     view,
     days,
     month,
-    today,
     timeZone,
     occurrences,
     dayHref,
@@ -45,7 +49,6 @@
     days: readonly string[]
     /** The month a month view is about (`YYYY-MM`): days outside it are dimmed. */
     month: string
-    today: string
     timeZone: string
     occurrences: readonly OccurrenceDto[]
     /** The day view of a day. */
@@ -62,30 +65,32 @@
 
   const HOUR_PX = 48
   const MONTH_CHIPS = 3
-  /** Days side by side in a week on a phone (below 640 px). */
-  const PHONE_DAYS = 3
+  /** From this width (px, Tailwind's @xl container) a week has room for wide day heads and edges to drag. */
+  const WIDE_PX = 576
   /** Now, for past vs upcoming; moves on each minute while the calendar is open. */
   let now = $state(Date.now())
   onMount(() => {
-    const tick = setInterval(() => (now = Date.now()), 60_000)
-    return () => clearInterval(tick)
+    const tick = () => (now = Date.now())
+    const timer = setInterval(tick, 60_000)
+    // A sleeping phone or hidden tab stops the timer: right again the moment it is looked at.
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
   })
+  const today = $derived(localOf(new Date(now), timeZone).day)
 
-  /** A week shows `visible` of its days from `offset` (all of them, except on a phone). `days` may be the work days only. */
-  let visible = $state(untrack(() => days.length))
-  let offset = $state(0)
-  const lastPage = $derived(weekPages(days.length, visible).at(-1) ?? 0)
-
-  /** The week's day widths in percent (all of its days shown); the hour gutter is apart. */
+  /** The week's day widths in percent; the hour gutter is apart. */
   let widths = $state(untrack(() => equalWidths(days.length)))
   /** The work week and the full week keep their widths apart. */
   const widthsKey = $derived(columnsKey && (days.length === 7 ? columnsKey : `${columnsKey}.${days.length}`))
   /** The width of the week's head row in px (gutter included), for the minimum. */
   let headWidth = $state(0)
   const GUTTER_PX = 48
-  const resizable = $derived(view === 'week' && visible === days.length)
+  const resizable = $derived(view === 'week' && headWidth >= WIDE_PX)
   const minWidth = $derived(minPercent(headWidth - GUTTER_PX, days.length))
-  const shownWidths = $derived(resizable ? fitWidths(widths, minWidth) : equalWidths(visible))
+  const shownWidths = $derived(resizable ? fitWidths(widths, minWidth) : equalWidths(days.length))
 
   onMount(() => {
     if (view === 'week' && widthsKey) {
@@ -95,23 +100,7 @@
         // Storage blocked (private window): equal widths this visit.
       }
     }
-    if (view !== 'week') return
-    const phone = window.matchMedia('(max-width: 639px)')
-    const fit = () => {
-      visible = phone.matches ? Math.min(PHONE_DAYS, days.length) : days.length
-      offset = weekStart(days.length, visible)
-    }
-    fit()
-    phone.addEventListener('change', fit)
-    return () => phone.removeEventListener('change', fit)
   })
-
-  function page(direction: -1 | 1): boolean {
-    const step = stepWeek(offset, days.length, visible, direction)
-    if ('shift' in step) return false
-    offset = step.offset
-    return true
-  }
 
   /** The widths from now on, kept in this browser (equal ones: nothing kept). */
   function commit(next: number[]): void {
@@ -161,9 +150,7 @@
 
   // Swipe left = forward in time, like turning a page.
   function onswipe(s: Swipe): void {
-    const direction = s.direction === 'left' ? 1 : -1
-    if (view === 'week' && page(direction)) return
-    onshift(direction)
+    onshift(s.direction === 'left' ? 1 : -1)
   }
 
   const time = (iso: string) => localOf(iso, timeZone).time
@@ -206,10 +193,29 @@
   /** The colleague's colour on the left edge (inline: one hue per person). */
   const accent = (o: OccurrenceDto) => (colleague(o) ? `border-left-color: hsl(${hueOf(o.ownerId)} 55% 55%);` : '')
   const eventBox = 'absolute overflow-hidden rounded px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring'
-  const pageButton = 'flex size-6 items-center justify-center rounded-full type-body text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'
+  /** A week's own sizes: in a narrow week the smallest text and hardly any padding. */
+  const weekText = 'text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded py-0.5 @max-xl:px-0.5 @max-xl:text-[0.6875rem] @max-xl:leading-[0.8125rem] @xl:px-1.5 @xl:text-xs'
+  /** In a narrow week a title wraps, and ends on a whole line (13 px each): no "…", it would cost half of what fits. */
+  const weekTitle = '@max-xl:block @max-xl:max-h-(--title) @max-xl:overflow-hidden @max-xl:hyphens-auto @max-xl:wrap-anywhere @xl:block @xl:truncate'
+  const titleHeight = (px: number) => `--title: ${Math.max(1, Math.floor((px - 4) / 13)) * 13}px`
 </script>
 
-<div use:swipe={{ onswipe }} style="touch-action: pan-y" data-testid="calendar-views">
+{#snippet nowLine(day: string, left: string)}
+  {@const minute = minuteOn(day, now, timeZone)}
+  {#if minute !== null}
+    <!-- The hairline in the page's ground keeps the line readable across a dark event. -->
+    <div
+      class="pointer-events-none absolute right-0 h-0.5 -translate-y-1/2 bg-accent-wish shadow-[0_0_0_1px_var(--background)]"
+      style="top: {(minute / 60) * HOUR_PX}px; left: {left}"
+      data-testid="calendar-now"
+    >
+      <span class="absolute top-1/2 left-0 size-2 -translate-1/2 rounded-full bg-accent-wish"></span>
+      <span class="sr-only">{m.calendar_views_now({ time: time(new Date(now).toISOString()) })}</span>
+    </div>
+  {/if}
+{/snippet}
+
+<div use:swipe={{ onswipe }} class="@container" style="touch-action: pan-y" data-testid="calendar-views">
   {#if view === 'day'}
     {@const day = days[0]}
     {@const items = dayItems(occurrences, day, timeZone)}
@@ -233,49 +239,45 @@
             >
           {/each}
           {#each placeTimed(items.timed, day, timeZone) as p (p.item.key)}
+            {@const px = Math.max((p.height / 60) * HOUR_PX, 20)}
             <button
               type="button"
               class="{eventBox} {tone(p.item)}"
-              style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max((p.height / 60) * HOUR_PX, 20)}px; left: calc(3rem + (100% - 3.25rem) * {p.column / p.columns}); width: calc((100% - 3.25rem) / {p.columns} - 2px)"
+              style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {px}px; left: calc(3rem + (100% - 3.25rem) * {p.column / p.columns}); width: calc((100% - 3.25rem) / {p.columns} - 2px)"
               data-testid="calendar-event"
               data-when={past(p.item) ? 'past' : 'upcoming'}
               onclick={() => open(p.item)}
             >
               <span class="block truncate font-medium">{label(p.item)}</span>
-              <span class="block truncate opacity-75">{span(p.item)}</span>
+              <span class={px < 36 ? 'sr-only' : 'block truncate opacity-75'}>{span(p.item)}</span>
             </button>
           {/each}
+          {@render nowLine(day, '3rem')}
         </div>
       </div>
     </section>
   {:else if view === 'week'}
-    {@const shown = days.slice(offset, offset + visible)}
     <!-- The grid is the view (inline, not a utility): the hour gutter, then the days side by side. -->
-    {@const columns = `display: grid; grid-template-columns: 3rem ${shownWidths.map((w) => `minmax(0, ${w}fr)`).join(' ')}`}
-    {@const allDay = shown.map((day) => dayItems(occurrences, day, timeZone).allDay)}
-    <section aria-label={m.calendar_views_week()} data-testid="calendar-week" data-days={shown.length}>
+    {@const columns = `display: grid; grid-template-columns: var(--hours, 3rem) ${shownWidths.map((w) => `minmax(0, ${w}fr)`).join(' ')}`}
+    {@const allDay = days.map((day) => dayItems(occurrences, day, timeZone).allDay)}
+    <section aria-label={m.calendar_views_week()} class="@max-xl:[--hours:1.5rem]" data-testid="calendar-week" data-days={days.length}>
       <div class="relative overflow-clip rounded-md border border-border">
         <!-- The page is the only scroller (owner 2026-12-23): the days' heads and their all-day events stay at the pane's top
              while it scrolls. The box around them clips (overflow-clip); hidden or auto would hold the heads back. -->
         <div class="sticky top-0 z-10 border-b border-border bg-background">
           <div style={columns} bind:clientWidth={headWidth}>
-            <div class="flex items-center justify-center">
-              {#if visible < days.length}
-                <button type="button" class={pageButton} aria-label={m.calendar_views_earlier_days()} disabled={offset === 0} onclick={() => page(-1)}>‹</button>
-                <button type="button" class={pageButton} aria-label={m.calendar_views_later_days()} disabled={offset >= lastPage} onclick={() => page(1)}>›</button>
-              {/if}
-            </div>
-            {#each shown as day (day)}
-              {@const i = days.indexOf(day)}
-              <div class="relative flex min-w-0 items-center justify-between gap-1 border-l border-border/60 py-1 pr-0.5 pl-1.5" data-testid="calendar-week-head">
-                <a href={dayHref(day)} class="flex min-w-0 items-center gap-1 rounded text-xs hover:underline" aria-current={day === today ? 'date' : undefined} aria-label={longDay(day)}>
-                  <span class="truncate text-muted-foreground">{WEEKDAY_SHORT[weekdayOf(day)]()}</span>
+            <div></div>
+            {#each days as day, i (day)}
+              <div class="relative flex min-w-0 items-center border-l border-border/60 py-1 @max-xl:justify-center @xl:justify-between @xl:gap-1 @xl:pr-0.5 @xl:pl-1.5" data-testid="calendar-week-head">
+                <a href={dayHref(day)} class="flex min-w-0 items-center rounded text-xs hover:underline @max-xl:flex-1 @max-xl:flex-col @xl:gap-1" aria-current={day === today ? 'date' : undefined} aria-label={longDay(day)}>
+                  <span class="truncate text-muted-foreground @max-xl:hidden">{WEEKDAY_SHORT[weekdayOf(day)]()}</span>
+                  <span class="text-muted-foreground @xl:hidden" aria-hidden="true">{WEEKDAY_MIN[weekdayOf(day)]()}</span>
                   <span class="inline-flex size-6 shrink-0 items-center justify-center rounded-full font-medium {day === today ? 'bg-primary text-primary-foreground' : ''}"
                     >{Number(day.slice(8))}</span
                   >
                   <span class="sr-only">{MONTH_NAMES[Number(day.slice(5, 7)) - 1]()}</span>
                 </a>
-                <button type="button" class="shrink-0 rounded px-1 text-xs text-muted-foreground hover:bg-muted" aria-label={m.calendar_views_new_on({ day: longDay(day) })} onclick={() => oncreate(day, null)}>+</button>
+                <button type="button" class="shrink-0 rounded px-1 text-xs text-muted-foreground hover:bg-muted @max-xl:hidden" aria-label={m.calendar_views_new_on({ day: longDay(day) })} onclick={() => oncreate(day, null)}>+</button>
                 {#if resizable && i < days.length - 1}
                   <!-- A focusable separator is a widget (the WAI-ARIA window splitter). -->
                   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -302,11 +304,11 @@
           </div>
           {#if allDay.some((list) => list.length > 0)}
             <div class="border-t border-border/60" style={columns}>
-              <div class="flex items-center justify-end px-1 py-1 text-right type-small text-muted-foreground">{m.calendar_all_day()}</div>
-              {#each shown as day, d (day)}
-                <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
+              <div class="flex min-w-0 items-center justify-end px-1 py-1 text-right type-small text-muted-foreground"><span class="@max-xl:sr-only">{m.calendar_all_day()}</span></div>
+              {#each days as day, d (day)}
+                <ul class="grid min-w-0 content-start gap-0.5 border-l border-border/60 @max-xl:p-px @xl:p-0.5" aria-label={m.calendar_views_all_day_on({ day: longDay(day) })}>
                   {#each allDay[d] as o (o.key)}
-                    <li><button type="button" class="{chip} {tone(o)}" style={accent(o)} data-testid="calendar-event" data-when={past(o) ? 'past' : 'upcoming'} onclick={() => open(o)}>{label(o)}</button></li>
+                    <li class="min-w-0"><button type="button" class="block w-full {weekText} {tone(o)} {colleague(o) ? '@max-xl:border-l-2' : ''}" style={accent(o)} data-testid="calendar-event" data-when={past(o) ? 'past' : 'upcoming'} onclick={() => open(o)}><span class={weekTitle} style={titleHeight(30)}>{label(o)}</span></button></li>
                   {/each}
                 </ul>
               {/each}
@@ -317,11 +319,11 @@
           <div class="relative" aria-hidden="true">
             {#each hours as h, i (h)}
               {#if i > 0}
-                <span class="absolute right-1.5 -translate-y-1/2 type-small text-muted-foreground tabular-nums" style="top: {i * HOUR_PX}px">{h}</span>
+                <span class="absolute -translate-y-1/2 @max-xl:right-1 @xl:right-1.5 type-small text-muted-foreground tabular-nums" style="top: {i * HOUR_PX}px">{h.slice(0, 2)}<span class="@max-xl:hidden">{h.slice(2)}</span></span>
               {/if}
             {/each}
           </div>
-          {#each shown as day (day)}
+          {#each days as day (day)}
             <div class="relative min-w-0 border-l border-border/60 {day === today ? 'bg-muted/30' : ''}" role="group" aria-label={longDay(day)} data-testid="calendar-week-day">
               {#each hours as h, i (h)}
                 <!-- Out of the tab order (24 per day); the day's "+" starts an event by keyboard. -->
@@ -335,19 +337,20 @@
                 ></button>
               {/each}
               {#each placeTimed(dayItems(occurrences, day, timeZone).timed, day, timeZone) as p (p.item.key)}
-                {@const px = (p.height / 60) * HOUR_PX}
+                {@const px = Math.max((p.height / 60) * HOUR_PX, 20)}
                 <button
                   type="button"
-                  class="{eventBox} {tone(p.item)}"
-                  style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {Math.max(px, 20)}px; left: {(p.column / p.columns) * 100}%; width: calc({100 / p.columns}% - 2px)"
+                  class="absolute overflow-hidden @max-xl:flex @max-xl:flex-col {weekText} {tone(p.item)} {colleague(p.item) ? '@max-xl:border-l-2' : ''}"
+                  style="{accent(p.item)} top: {(p.top / 60) * HOUR_PX}px; height: {px}px; left: {(p.column / p.columns) * 100}%; width: calc({100 / p.columns}% - 2px)"
                   data-testid="calendar-event"
                   data-when={past(p.item) ? 'past' : 'upcoming'}
                   onclick={() => open(p.item)}
                 >
-                  <span class="block truncate font-medium">{label(p.item)}</span>
-                  <span class="block truncate opacity-75 {px < 36 ? 'sr-only' : ''}">{span(p.item)}</span>
+                  <span class="font-medium {weekTitle}" style={titleHeight(px)}>{label(p.item)}</span>
+                  <span class={px < 36 ? 'sr-only' : 'block truncate opacity-75 @max-xl:sr-only'}>{span(p.item)}</span>
                 </button>
               {/each}
+              {@render nowLine(day, '0')}
             </div>
           {/each}
         </div>

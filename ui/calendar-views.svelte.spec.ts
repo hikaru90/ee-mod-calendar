@@ -1,5 +1,5 @@
 import type { OccurrenceDto } from '../types'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { page, userEvent } from 'vitest/browser'
 import CalendarViews from './calendar-views.svelte'
@@ -26,7 +26,6 @@ const props = (view: 'day' | 'week' | 'month', occurrences: OccurrenceDto[]) => 
   view,
   days: viewDays(view, '2026-11-18'),
   month: '2026-11',
-  today: '2026-11-18',
   timeZone: 'Europe/Berlin',
   occurrences,
   dayHref: (day: string) => `/m/calendar?view=day&date=${day}`,
@@ -35,7 +34,28 @@ const props = (view: 'day' | 'week' | 'month', occurrences: OccurrenceDto[]) => 
   onshift: vi.fn(),
 })
 
+/** The clock at a moment (the date only; timers stay real). */
+const clock = (iso: string) => {
+  vi.setSystemTime(new Date(iso))
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+const shortHeads = async () => (await page.getByTestId('calendar-week-head').elements()).map((h) => h.querySelector('[aria-hidden]')?.textContent)
+/** Every day inside the calendar, side by side, none narrower than the others. */
+const expectAllDaysInside = async () => {
+  const root = page.getByTestId('calendar-views').element().getBoundingClientRect()
+  const boxes = (await page.getByTestId('calendar-week-day').elements()).map((d) => d.getBoundingClientRect())
+  for (const [i, b] of boxes.entries()) {
+    expect(b.right).toBeLessThanOrEqual(root.right + 0.5)
+    expect(Math.abs(b.width - boxes[0].width)).toBeLessThan(1)
+    if (i > 0) expect(b.left).toBeGreaterThan(boxes[i - 1].left)
+  }
+}
+
 describe('calendar-views.svelte', () => {
+  beforeEach(() => clock('2026-11-18T08:00:00Z'))
+
   it('week: the classic grid — seven days side by side, hours down, all-day events on top', async () => {
     await page.viewport(1280, 900)
     const standup = occ('c', 'Standup', '2026-11-18T09:30:00.000Z', '2026-11-18T10:00:00.000Z')
@@ -67,7 +87,7 @@ describe('calendar-views.svelte', () => {
     expect(p.oncreate).toHaveBeenCalledWith('2026-11-20', '14:00')
   })
 
-  it('work week: five days fill the width, on a phone three at a time; its widths are its own', async () => {
+  it('work week: five days fill the width, on a phone too; its widths are its own', async () => {
     await page.viewport(1280, 900)
     localStorage.setItem('cols', JSON.stringify([40, 10, 10, 10, 10, 10, 10]))
     const p = { ...props('week', [planning, away]), days: daysOn(viewDays('week', '2026-11-18'), ['MO', 'TU', 'WE', 'TH', 'FR']), columnsKey: 'cols' }
@@ -85,13 +105,9 @@ describe('calendar-views.svelte', () => {
 
     await page.viewport(375, 800)
     render(CalendarViews, p)
-    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
-    // It opens on Monday even on a Wednesday (wish 7f900620); Friday is one page on.
-    await expect.element(page.getByRole('group', { name: 'Monday, 16 November 2026' })).toBeVisible()
-    await expect.element(page.getByRole('button', { name: 'Earlier days' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Later days' }).click()
-    await expect.element(page.getByRole('group', { name: 'Friday, 20 November 2026' })).toBeVisible()
-    await expect.element(page.getByRole('button', { name: 'Later days' })).toBeDisabled()
+    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '5')
+    expect(await shortHeads()).toEqual(['Mo', 'Tu', 'We', 'Th', 'Fr'])
+    await expectAllDaysInside()
     await page.viewport(1280, 900)
   })
 
@@ -115,24 +131,24 @@ describe('calendar-views.svelte', () => {
     expect(heads.map((h) => h.textContent?.trim().slice(0, 3))).toEqual(['Tue', 'Sat'])
   })
 
-  it('week on a phone: three days side by side, paged — never stacked', async () => {
-    await page.viewport(375, 800)
-    render(CalendarViews, props('week', [planning]))
-    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
-    const heads = async () => (await page.getByTestId('calendar-week-head').elements()).map((h) => h.textContent?.trim().slice(0, 3))
-    expect(await heads()).toEqual(['Mon', 'Tue', 'Wed'])
-    await expect.element(page.getByRole('button', { name: 'Earlier days' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Later days' }).click()
-    expect(await heads()).toEqual(['Thu', 'Fri', 'Sat'])
-    await page.getByRole('button', { name: 'Later days' }).click()
-    expect(await heads()).toEqual(['Fri', 'Sat', 'Sun'])
-    await expect.element(page.getByRole('button', { name: 'Later days' })).toBeDisabled()
+  it.each([390, 320])('week on a phone (%i px): all seven days at a glance; events and empty hours open (wish 69364dbe)', async (width) => {
+    await page.viewport(width, 800)
+    const p = props('week', [planning, away])
+    render(CalendarViews, p)
+    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '7')
+    expect(await shortHeads()).toEqual(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'])
+    await expectAllDaysInside()
+    await expect.element(page.getByRole('list', { name: 'All day on Friday, 20 November 2026' })).toHaveTextContent('Away')
+    await page.getByRole('button', { name: /Planning/ }).click()
+    expect(p.onopen).toHaveBeenCalledWith(planning)
+    await page.getByRole('button', { name: 'New event on Sunday, 22 November 2026 at 14:00' }).click()
+    expect(p.oncreate).toHaveBeenCalledWith('2026-11-22', '14:00')
   })
 
-  it('a swipe pages through a phone week, then moves to the next or previous week', async () => {
+  it('a swipe on a phone week moves straight to the next or previous week', async () => {
     await page.viewport(375, 800)
     const p = props('week', [])
-    render(CalendarViews, { ...p, today: '2026-11-16' })
+    render(CalendarViews, p)
     const views = (await page.getByTestId('calendar-views').elements())[0]
     const flick = (from: number, to: number) => {
       const at = (type: string, x: number) =>
@@ -141,14 +157,11 @@ describe('calendar-views.svelte', () => {
       at('pointermove', (from + to) / 2)
       at('pointerup', to)
     }
-    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
-    flick(300, 100) // left: later days
-    await expect.element(page.getByTestId('calendar-week-head').first()).toHaveTextContent('Thu')
-    flick(100, 300) // right: back to the first days
-    await expect.element(page.getByTestId('calendar-week-head').first()).toHaveTextContent('Mon')
-    expect(p.onshift).not.toHaveBeenCalled()
-    flick(100, 300) // right on the first days: the previous week
-    expect(p.onshift).toHaveBeenCalledWith(-1)
+    flick(300, 100)
+    expect(p.onshift).toHaveBeenLastCalledWith(1)
+    flick(100, 300)
+    expect(p.onshift).toHaveBeenLastCalledWith(-1)
+    expect(p.onshift).toHaveBeenCalledTimes(2)
   })
 
   it('a swipe in the month or day view moves to the next or previous one; a mouse drag does not', async () => {
@@ -258,11 +271,12 @@ describe('calendar-views.svelte: resizable days in the week', () => {
     localStorage.removeItem(KEY)
   })
 
-  it('not on a phone: three equal days, no edges to drag', async () => {
+  it('not on a phone: seven equal days, no edges to drag', async () => {
     localStorage.setItem(KEY, JSON.stringify([40, 10, 10, 10, 10, 10, 10]))
     await page.viewport(375, 800)
     render(CalendarViews, { ...props('week', []), columnsKey: KEY })
-    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '3')
+    await expect.element(page.getByTestId('calendar-week')).toHaveAttribute('data-days', '7')
+    await expectAllDaysInside()
     expect(await page.getByRole('separator').elements()).toHaveLength(0)
     expect(Math.abs((await widthOf(MON)) - (await widthOf(TUE)))).toBeLessThan(1)
     localStorage.removeItem(KEY)
@@ -282,22 +296,63 @@ describe('calendar-views.svelte: resizable days in the week', () => {
   it('ended events are greyed out, the ones still to come (or running) are strong dark tiles', async () => {
     // Midday in Berlin, so all three stay on one day whatever the clock says when the gate runs
     // (late in the evening "Running" crossed midnight and showed twice). Date only; timers stay real.
-    const real = new Date()
-    vi.setSystemTime(new Date(`${real.toISOString().slice(0, 10)}T11:00:00Z`))
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
+    clock(`${new Date().toISOString().slice(0, 10)}T11:00:00Z`)
     const now = Date.now()
     const iso = (ms: number) => new Date(ms).toISOString()
     const ended = occ('p', 'Ended', iso(now - 3 * 3600_000), iso(now - 2 * 3600_000))
     const running = occ('r', 'Running', iso(now - 1800_000), iso(now + 1800_000))
     const later = occ('u', 'Later', iso(now + 2 * 3600_000), iso(now + 3 * 3600_000))
     const day = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })
-    render(CalendarViews, { ...props('month', [ended, running, later]), days: viewDays('month', day), month: day.slice(0, 7), today: day })
+    render(CalendarViews, { ...props('month', [ended, running, later]), days: viewDays('month', day), month: day.slice(0, 7) })
     await expect.element(page.getByRole('button', { name: 'Ended' })).toHaveAttribute('data-when', 'past')
     await expect.element(page.getByRole('button', { name: 'Ended' })).toHaveClass(/text-muted-foreground/)
     await expect.element(page.getByRole('button', { name: 'Running' })).toHaveAttribute('data-when', 'upcoming')
     await expect.element(page.getByRole('button', { name: 'Later' })).toHaveAttribute('data-when', 'upcoming')
     await expect.element(page.getByRole('button', { name: 'Later' })).toHaveClass(/bg-foreground/)
+  })
+})
+
+describe('calendar-views.svelte: the line for now (wish 7ddbc30d)', () => {
+  const HOUR = 48
+  const line = () => page.getByTestId('calendar-now')
+  const top = () => (line().element() as HTMLElement).style.top
+
+  it('week: on today’s column alone, at the calendar’s own time', async () => {
+    clock('2026-11-18T13:30:00Z')
+    await page.viewport(1280, 900)
+    render(CalendarViews, props('week', [planning]))
+    await expect.element(line()).toHaveTextContent('Now, 14:30')
+    expect(await line().elements()).toHaveLength(1)
+    expect(page.getByRole('group', { name: 'Wednesday, 18 November 2026' }).element().contains(line().element())).toBe(true)
+    expect(top()).toBe(`${14.5 * HOUR}px`)
+  })
+
+  it('moves with the clock, and past midnight to the next day, without a reload', async () => {
+    clock('2026-11-18T22:58:00Z')
+    await page.viewport(1280, 900)
+    render(CalendarViews, props('week', []))
+    await expect.element(line()).toHaveTextContent('Now, 23:58')
+    vi.setSystemTime(new Date('2026-11-18T23:03:00Z'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await expect.element(line()).toHaveTextContent('Now, 00:03')
+    expect(page.getByRole('group', { name: 'Thursday, 19 November 2026' }).element().contains(line().element())).toBe(true)
+    await expect.element(page.getByRole('link', { name: 'Thursday, 19 November 2026' })).toHaveAttribute('aria-current', 'date')
+    await expect.element(page.getByRole('link', { name: 'Wednesday, 18 November 2026' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('day: on today, not on another day', async () => {
+    clock('2026-11-18T13:30:00Z')
+    const r = render(CalendarViews, props('day', []))
+    await expect.element(line()).toHaveTextContent('Now, 14:30')
+    expect(top()).toBe(`${14.5 * HOUR}px`)
+    await r.rerender({ days: ['2026-11-19'] })
+    await expect.element(line()).not.toBeInTheDocument()
+  })
+
+  it('a week without today has none', async () => {
+    clock('2026-11-25T13:30:00Z')
+    render(CalendarViews, props('week', [planning]))
+    await expect.element(page.getByTestId('calendar-week')).toBeVisible()
+    expect(await line().elements()).toHaveLength(0)
   })
 })

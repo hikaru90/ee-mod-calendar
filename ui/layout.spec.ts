@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayItems, daysOn, isOver, isoWeek, leftOut, parseView, placeTimed, shiftDate, stepWeek, viewDays, viewHeading, weekPages, weekStart } from './layout'
+import { dayItems, daysOn, isOver, isoWeek, leftOut, minuteOn, parseView, placeTimed, shiftDate, viewDays, viewHeading } from './layout'
 
 const ev = (start: string, end: string, allDay = false) => ({ start, end, allDay })
 
@@ -39,7 +39,6 @@ describe('the work week', () => {
     expect(work).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20'])
     expect(viewHeading('week', '2026-11-18', work)).toBe('16 – 20 November 2026')
     expect(daysOn(week, ['TU', 'SA'])).toEqual(['2026-11-17', '2026-11-21'])
-    expect(weekPages(work.length, 3)).toEqual([0, 2])
   })
 
   it('counts the events on none of the shown days', () => {
@@ -84,29 +83,6 @@ describe('placing events on a day (Berlin)', () => {
   })
 })
 
-describe('paging a week on a phone (fewer days side by side)', () => {
-  it('pages of the visible days, the last one flush with Sunday', () => {
-    expect(weekPages(7, 3)).toEqual([0, 3, 4])
-    expect(weekPages(7, 7)).toEqual([0])
-  })
-
-  it('always opens on the week’s first day, whatever day today is — paging forward reaches the rest', () => {
-    expect(weekStart(7, 3)).toBe(0)
-    expect(weekStart(5, 3)).toBe(0)
-    expect(weekStart(7, 7)).toBe(0)
-    expect(stepWeek(weekStart(5, 3), 5, 3, 1)).toEqual({ offset: 2 })
-  })
-
-  it('steps through the week, then hands over to the next or previous week', () => {
-    expect(stepWeek(0, 7, 3, 1)).toEqual({ offset: 3 })
-    expect(stepWeek(3, 7, 3, 1)).toEqual({ offset: 4 })
-    expect(stepWeek(4, 7, 3, 1)).toEqual({ shift: 1 })
-    expect(stepWeek(4, 7, 3, -1)).toEqual({ offset: 3 })
-    expect(stepWeek(0, 7, 3, -1)).toEqual({ shift: -1 })
-    expect(stepWeek(0, 7, 7, 1)).toEqual({ shift: 1 })
-  })
-})
-
 describe('ISO 8601 week numbers', () => {
   it('weeks start on Monday; week 1 holds the year’s first Thursday', () => {
     expect(isoWeek('2026-11-16')).toBe(47)
@@ -133,5 +109,30 @@ describe('past and upcoming (wish: upcoming in black, the past greyed out)', () 
     expect(isOver(ev('2026-11-16T09:00:00Z', '2026-11-16T10:00:00Z'), now)).toBe(true)
     expect(isOver(ev('2026-11-16T09:30:00Z', '2026-11-16T10:30:00Z'), now)).toBe(false)
     expect(isOver(ev('2026-11-17T09:00:00Z', '2026-11-17T10:00:00Z'), now)).toBe(false)
+  })
+})
+
+describe('now on a day (wish 7ddbc30d)', () => {
+  const at = (iso: string) => Date.parse(iso)
+
+  it('minutes from local midnight on the zone’s own today, nothing on any other day', () => {
+    const now = at('2026-11-18T23:30:00Z') // 00:30 on the 19th in Berlin, 18:30 on the 18th in New York
+    expect(minuteOn('2026-11-19', now, 'Europe/Berlin')).toBe(30)
+    expect(minuteOn('2026-11-18', now, 'Europe/Berlin')).toBeNull()
+    expect(minuteOn('2026-11-18', now, 'America/New_York')).toBe(18 * 60 + 30)
+  })
+
+  it('stands where an event starting now stands, also on the days the clocks change', () => {
+    for (const [day, start, minute] of [
+      ['2027-03-28', '2027-03-28T00:59:00Z', 119], // 01:59, a minute before the skipped hour
+      ['2027-03-28', '2027-03-28T01:00:00Z', 180], // 03:00, right after it
+      ['2027-10-31', '2027-10-31T00:30:00Z', 150], // the first 02:30
+      ['2027-10-31', '2027-10-31T01:30:00Z', 150], // the second one
+      ['2027-10-31', '2027-10-31T17:00:00Z', 18 * 60],
+    ] as const) {
+      expect(minuteOn(day, at(start), 'Europe/Berlin')).toBe(minute)
+      const [placed] = placeTimed([ev(start, new Date(at(start) + 60_000).toISOString())], day, 'Europe/Berlin')
+      expect(placed.top).toBe(minute)
+    }
   })
 })

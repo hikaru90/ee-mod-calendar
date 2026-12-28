@@ -280,7 +280,6 @@
           view={data.view}
           days={data.days}
           month={data.date.slice(0, 7)}
-          today={data.today}
           timeZone={data.timeZone}
           occurrences={data.occurrences}
           dayHref={(day) => href('day', day)}

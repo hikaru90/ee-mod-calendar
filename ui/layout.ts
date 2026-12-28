@@ -1,6 +1,6 @@
 import { m } from '../m'
 import { WEEKDAYS, type Weekday } from '../recurrence'
-import { addDays, dayStart, minutesOfDay, parseDay, weekdayOf } from '../time'
+import { addDays, dayStart, localOf, minutesOfDay, parseDay, weekdayOf } from '../time'
 
 /**
  * Calendar layout (pure; the page and its components): which days a view
@@ -148,32 +148,6 @@ export function viewRange(view: View, date: string, timeZone: string): { from: D
   return { from: dayStart(parseDay(days[0])!, timeZone), to: dayStart(parseDay(addDays(days.at(-1)!, 1))!, timeZone), days }
 }
 
-/**
- * A week on a phone shows fewer days side by side (Contribute a02c5126) and
- * pages through them: the first day of each page, the last flush with Sunday.
- */
-export function weekPages(length: number, visible: number): number[] {
-  const pages: number[] = []
-  for (let i = 0; i < length; i += visible) pages.push(Math.min(i, length - visible))
-  return [...new Set(pages)]
-}
-
-/**
- * The page a week opens on: always its first day — Monday, or the first work
- * day — whatever day today is (wish 7f900620: opening on today's page hid the
- * days before it). Paging forward reaches the rest.
- */
-export function weekStart(length: number, visible: number): number {
-  return weekPages(length, visible)[0] ?? 0
-}
-
-/** The next or previous page of a week; past its ends, the next or previous week. */
-export function stepWeek(offset: number, length: number, visible: number, direction: -1 | 1): { offset: number } | { shift: -1 | 1 } {
-  const pages = weekPages(length, visible)
-  const next = pages.indexOf(offset) + direction
-  return next < 0 || next >= pages.length ? { shift: direction } : { offset: pages[next] }
-}
-
 type Timed = { start: string; end: string; allDay: boolean }
 
 function bounds(day: string, tz: string): { start: number; end: number } {
@@ -245,4 +219,13 @@ export function placeTimed<T extends Timed>(items: readonly T[], day: string, tz
  */
 export function isOver(item: { end: string }, now: number): boolean {
   return Date.parse(item.end) <= now
+}
+
+/**
+ * Wish 7ddbc30d: where now sits on a day, in wall-clock minutes from its midnight as events do
+ * (so right on a day the clocks change); null on every other day.
+ */
+export function minuteOn(day: string, now: number, tz: string): number | null {
+  const at = new Date(now)
+  return localOf(at, tz).day === day ? minutesOfDay(at, tz) : null
 }
