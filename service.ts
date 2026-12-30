@@ -29,6 +29,7 @@ import {
   type Visibility,
   type WeekView,
 } from './types'
+import type { shell } from './published/shell'
 
 /**
  * Calendar core (plan/calendar.md K1). Who sees what is decided here, server
@@ -49,8 +50,8 @@ import {
 
 export type Actor = { kind: 'user'; userId: string } | { kind: 'agent'; id: string }
 
-/** A kernel event calendar emits (each is in the core's event catalog, which refuses any other). */
-export type CalendarEventType = `calendar.${string}`
+/** A kernel event calendar emits: only what published/shell.ts declares, because the core refuses any other at runtime. */
+export type CalendarEventType = keyof typeof shell.events
 
 export type CalendarAudit = (event: { type: CalendarEventType; principalId: string; payload: Record<string, unknown> }) => Promise<void>
 

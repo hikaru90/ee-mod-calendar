@@ -17,7 +17,15 @@ export const shell = {
       module: 'calendar',
       payload: null
     },
+    'calendar.call_cancelled': {
+      module: 'calendar',
+      payload: null
+    },
     'calendar.call_guests_invited': {
+      module: 'calendar',
+      payload: null
+    },
+    'calendar.call_moved': {
       module: 'calendar',
       payload: null
     },
@@ -46,6 +54,10 @@ export const shell = {
       payload: null
     },
     'calendar.event_deleted': {
+      module: 'calendar',
+      payload: null
+    },
+    'calendar.event_responded': {
       module: 'calendar',
       payload: null
     },

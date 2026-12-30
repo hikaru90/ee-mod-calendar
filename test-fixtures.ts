@@ -1,6 +1,7 @@
 import type { CalendarDeps, CalendarMember } from './service'
 import type { MemberRole, ModulePrivacyView } from 'eigen-sdk/official'
 import { memoryCalendarStore } from './memory-store'
+import { shell } from './published/shell'
 
 /**
  * Deps over the in-memory store: Olga owns the company, Adam is an admin, Ana
@@ -25,7 +26,9 @@ export function fixture() {
     members: async () => members,
     roleOf: async (userId) => roles[userId] ?? null,
     privacy: async (viewerId) => privacyView(privacy, members, viewerId),
+    // Like the core's host: an event this module does not publish (published/shell.ts) is refused.
     audit: async (e) => {
+      if (!Object.hasOwn(shell.events, e.type)) throw new Error(`"${e.type}" is not in published/shell.ts, the core refuses it`)
       events.push(e)
     },
     now: () => new Date((clock += 1000)),
